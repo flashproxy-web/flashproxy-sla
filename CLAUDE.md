@@ -183,8 +183,14 @@ Shared `internal/` packages:
 
 ## Public site (`cmd/website`, `web/`)
 
-Phase 1 (now): the site is served internally only (`127.0.0.1:8080`). Phase 2: put it behind
-Cloudflare. **Phase 2 is not set up**; the cache headers below exist for it, and Phase 1 has no CDN in front.
+Origin: the site listens on `127.0.0.1:8080` (`sla-website`). Public host: `sla-kalyper.flashproxy.com`,
+proxied through Cloudflare. **Cloudflare caching is not enabled yet.** Its HTML responses come back
+`cf-cache-status: DYNAMIC` even though the origin sends `public, max-age=…` (Cloudflare does not cache
+HTML by default). The origin headers below are correct and are what the Cache Rule must respect.
+- To enable: one Cache Rule on the `sla-kalyper.flashproxy.com` host only, cache eligible, honour the
+  origin's `Cache-Control` (Edge TTL = use origin). Error responses are `no-store` and must not be cached.
+- Check afterwards: `curl -sI https://sla-kalyper.flashproxy.com/datacenter` twice; the second response
+  should show `cf-cache-status: HIT` with an `age:` header. `/nosuchthing.tmpl` and `/app.js` should not.
 
 - **`/`** is the status page: legend at the top, one card per product with a status square, the
   display name (`name` from the `packages` list, else the short key) as a stretched link to `/<package>`,
@@ -254,7 +260,7 @@ Cloudflare. **Phase 2 is not set up**; the cache headers below exist for it, and
   `/sla` 300 (query or render failure = 502 `no-store`, no degraded 200 page), `/incidents`
   `public, max-age=60, s-maxage=60` (no in-process cache; failure = 502 `no-store`). `/weekly` stale
   (refresh failing) is served 200 `no-store`; cold start 503 `no-store` + Retry-After 15. Pages are rendered
-  into a buffer first (`renderHTML`). No cookies, no `Vary`. These are meant for Phase 2.
+  into a buffer first (`renderHTML`). No cookies, no `Vary`. Cloudflare does not use them until the Cache Rule above is added.
 - **Timers (`web/app.js`).** The index refreshes `/api/overview` every 15 s; the detail page refreshes
   series and scenarios every 30 s. Intent: only while the tab is visible. Actual: both `setInterval`s keep
   ticking while the tab is hidden and the tick skips the request; a `visibilitychange` to visible reloads at once.
@@ -304,7 +310,7 @@ Cloudflare. **Phase 2 is not set up**; the cache headers below exist for it, and
   drop its newest block while another keeps it.
 - The live `/opt/flashproxy/sla` `website.json` and `worker.json` still need the `packages` list; they
   must be restarted and checked at deploy.
-- Phase 2 (Cloudflare caching) is not set up.
+- Cloudflare caching is not enabled (see "Public site"); the origin headers are ready for it.
 - The threshold text for the four new products is accurate only once their probes exist and their
   thresholds are set in the live configs.
 
