@@ -3,6 +3,7 @@ package probe
 import (
 	"bufio"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -79,15 +80,34 @@ func openTunnel(proxy *url.URL, target string, timeout time.Duration) (net.Conn,
 // window (first byte -> last byte), excluding TTFB, so it reflects sustained
 // bandwidth rather than being diluted by server think-time.
 func getOverTunnel(conn net.Conn, br *bufio.Reader, host, path string, bodyTimeout time.Duration) (ttfb uint32, n int64, mbps float32, status int, errType string) {
+	ttfb, n, mbps, status, _, _, errType = getOverTunnelLoc(conn, br, host, path, bodyTimeout)
+	return ttfb, n, mbps, status, errType
+}
+
+// errMultipleLocation is returned by getOverTunnelLoc when the response carries
+// more than one Location header (ambiguous redirect; never accepted).
+var errMultipleLocation = errors.New("multiple Location headers")
+
+// getOverTunnelLoc is getOverTunnel that also returns the response's Location
+// header: "" when absent, and locErr = errMultipleLocation when there is more
+// than one. A locErr does not change errType (the GET itself worked).
+func getOverTunnelLoc(conn net.Conn, br *bufio.Reader, host, path string, bodyTimeout time.Duration) (ttfb uint32, n int64, mbps float32, status int, location string, locErr error, errType string) {
 	_ = conn.SetDeadline(time.Now().Add(bodyTimeout))
 	req := "GET " + path + " HTTP/1.1\r\nHost: " + host + "\r\nConnection: close\r\n\r\n"
 	start := time.Now()
 	if _, err := conn.Write([]byte(req)); err != nil {
-		return 0, 0, 0, 0, classify("get_write", err)
+		return 0, 0, 0, 0, "", nil, classify("get_write", err)
 	}
 	resp, err := http.ReadResponse(br, &http.Request{Method: "GET"})
 	if err != nil {
-		return 0, 0, 0, 0, classify("get_read", err)
+		return 0, 0, 0, 0, "", nil, classify("get_read", err)
+	}
+	switch locs := resp.Header.Values("Location"); len(locs) {
+	case 0:
+	case 1:
+		location = locs[0]
+	default:
+		locErr = errMultipleLocation
 	}
 	ttfb = ms(time.Since(start)) // request -> headers (time to first byte)
 	firstByte := time.Now()
@@ -96,7 +116,7 @@ func getOverTunnel(conn net.Conn, br *bufio.Reader, host, path string, bodyTimeo
 	if d := time.Since(firstByte).Seconds(); d > 0 {
 		mbps = float32(float64(n) * 8 / d / 1e6)
 	}
-	return ttfb, n, mbps, resp.StatusCode, ""
+	return ttfb, n, mbps, resp.StatusCode, location, locErr, ""
 }
 
 // Streaming mimics heavy streaming/buffering: pull a large object and measure
