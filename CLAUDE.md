@@ -121,7 +121,9 @@ Three binaries, strictly separated by what they touch:
   this isolates the proxy from target-side noise — and also emits every sampled target as a
   diagnostic `connect_probe` row. **The SLO reads only `connect`**, so `connect_probe` never
   changes a verdict. Any 2xx counts as success (the `generate_204` endpoints; a 200-only check
-  once silently failed gstatic). The payload scenarios (throughput etc.) use only our origin.
+  once silently failed gstatic). An accepted same-host https redirect (per-target
+  `accept_https_redirect`, default off; error_type `redirect_https`) is a success only on its
+  `connect_probe` row; it never changes the `connect` row or the SLO. The payload scenarios (throughput etc.) use only our origin.
   The pool is per-target config `connect_targets: [{target, path, group}]` (`path: ""` ⇒ the
   tunnel itself is the signal, no GET); the singular `connect_target`/`origin_get` is the
   **legacy single-target fallback**, still honored. `docs/` holds forward-looking plans (e.g.

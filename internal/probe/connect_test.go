@@ -319,3 +319,108 @@ func TestCanonicalUnchangedForRedirectRow(t *testing.T) {
 		t.Fatalf("Canonical changed:\n got %s\nwant %s", got, want)
 	}
 }
+
+// Rule edge cases not covered above: IPv6 literal host, explicit non-443 port,
+// userinfo without a password.
+func TestHTTPSRedirectOKEdgeCases(t *testing.T) {
+	cases := []struct {
+		name, target, loc, reqPath string
+		want                       bool
+	}{
+		{"ipv6 literal same host", "[::1]:80", "https://[::1]/path", "/path", true},
+		{"ipv6 literal :443", "[::1]:80", "https://[::1]:443/path", "/path", true},
+		{"ipv6 literal other host", "[::1]:80", "https://[::2]/path", "/path", false},
+		{"explicit :8443", "example.com:80", "https://example.com:8443/path", "/path", false},
+		{"userinfo no password", "example.com:80", "https://user@example.com/path", "/path", false},
+	}
+	for _, c := range cases {
+		if got := httpsRedirectOK(301, c.loc, hostOnly(c.target), c.reqPath); got != c.want {
+			t.Errorf("%s: httpsRedirectOK(301, %q, %q, %q) = %v, want %v", c.name, c.loc, hostOnly(c.target), c.reqPath, got, c.want)
+		}
+	}
+}
+
+// getOverTunnelLoc reports more than one Location header as errMultipleLocation
+// (and no location), without turning it into a GET error.
+func TestGetOverTunnelLocMultipleLocation(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		locs    []string
+		wantLoc string
+		wantErr error
+	}{
+		{"none", nil, "", nil},
+		{"one", []string{"https://a/x"}, "https://a/x", nil},
+		{"two", []string{"https://a/x", "https://a/x"}, "", errMultipleLocation},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			target := redirectOrigin(t, 301, c.locs...)
+			conn, err := net.DialTimeout("tcp", target, 2*time.Second)
+			if err != nil {
+				t.Fatalf("dial: %v", err)
+			}
+			defer conn.Close()
+			_, _, _, status, loc, locErr, et := getOverTunnelLoc(conn, bufio.NewReader(conn), hostOnly(target), "/x", 2*time.Second)
+			if et != "" || status != 301 || loc != c.wantLoc || locErr != c.wantErr {
+				t.Fatalf("got status=%d loc=%q locErr=%v et=%q, want 301 %q %v \"\"", status, loc, locErr, et, c.wantLoc, c.wantErr)
+			}
+		})
+	}
+}
+
+// Option OFF: a same-host https 301 is exactly the pre-option failure on both
+// the connect row and its connect_probe row, and the connect row keeps the
+// first sampled failure as Target. Fails if the option check is removed or
+// inverted (the probe row would become success=1 redirect_https).
+func TestConnectBestRedirectOptionOff(t *testing.T) {
+	px := testProxy(t)
+	var redirTarget string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "https://"+hostOnly(redirTarget)+"/success.txt")
+		w.WriteHeader(301)
+	}))
+	defer srv.Close()
+	redirTarget = strings.TrimPrefix(srv.URL, "http://")
+	dead := "127.0.0.1:1"
+
+	// Both in the always-probed "origin" group, so the sample order is the input order.
+	redirEP := Endpoint{Target: redirTarget, Path: "/success.txt", Group: "origin"}
+	deadEP := Endpoint{Target: dead, Path: "/", Group: "origin"}
+
+	// Pre-option reference for the redirect target.
+	ref := ConnectScenario(px, redirTarget, "/success.txt", 3*time.Second)
+	if ref.Success != 0 || ref.ErrorType != "origin_status_301" {
+		t.Fatalf("reference row = success=%d err=%q, want 0 origin_status_301", ref.Success, ref.ErrorType)
+	}
+
+	for _, c := range []struct {
+		name       string
+		eps        []Endpoint
+		wantTarget string
+		wantErr    string
+	}{
+		{"redirect first", []Endpoint{redirEP, deadEP}, redirTarget, "origin_status_301"},
+		{"dead first", []Endpoint{deadEP, redirEP}, dead, "proxy_status_502"},
+		{"redirect only", []Endpoint{redirEP}, redirTarget, "origin_status_301"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			best, probes := ConnectBest(px, c.eps, 3*time.Second)
+			if best.Scenario != "connect" || best.Success != 0 || best.ErrorType != c.wantErr || best.Target != c.wantTarget {
+				t.Fatalf("connect row = %+v, want success=0 %s target %s", best, c.wantErr, c.wantTarget)
+			}
+			found := false
+			for _, p := range probes {
+				if p.Target != redirTarget {
+					continue
+				}
+				found = true
+				if p.Scenario != "connect_probe" || p.Success != ref.Success || p.ErrorType != ref.ErrorType {
+					t.Fatalf("redirect connect_probe row = %+v, want success=%d %s", p, ref.Success, ref.ErrorType)
+				}
+			}
+			if !found {
+				t.Fatalf("no connect_probe row for the redirect target in %+v", probes)
+			}
+		})
+	}
+}
