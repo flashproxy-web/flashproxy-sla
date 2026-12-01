@@ -33,6 +33,8 @@
     "degraded_avg_ms": 50,
     "degraded_for_min": 5,
     "down_success_pct": 90,
-    "stale_seconds": 120
+    "stale_seconds": 120,
+    "//package_down_success_pct": "Per-package Down threshold, keyed by the short package key; must match the worker's slo.package_down_success_pct or the page and the alerts disagree. Unlisted packages use down_success_pct.",
+    "package_down_success_pct": { "mobile": 50 }
   }
 }

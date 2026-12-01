@@ -290,6 +290,20 @@ func loadConfig(p string) Config {
 	for _, pkg := range ignored {
 		log.Printf("config: packages[%q]: target_ms %v is not a whole number >= 1, ignored (global degraded_avg_ms applies)", pkg, c.SLO.PackageDegradedMs[pkg])
 	}
+	// slo.package_down_success_pct: per-package Down threshold, same check as the
+	// worker. Both configs must carry the same map, or the page (status, uptime,
+	// incidents, credits) and the worker's events and alerts disagree on Down.
+	if err := slo.CheckPackageDownSuccessPct(c.SLO.PackageDownSuccessPct); err != nil {
+		log.Fatalf("config: %v", err)
+	}
+	downPkgs := make([]string, 0, len(c.SLO.PackageDownSuccessPct))
+	for pkg := range c.SLO.PackageDownSuccessPct {
+		downPkgs = append(downPkgs, pkg)
+	}
+	sort.Strings(downPkgs)
+	for _, pkg := range downPkgs {
+		log.Printf("config: package %q Down threshold %v%% connect success (global %v%%)", pkg, c.SLO.PackageDownSuccessPct[pkg], c.SLO.DownSuccessPct)
+	}
 	return c
 }
 

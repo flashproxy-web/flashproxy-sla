@@ -109,6 +109,15 @@ func TestExampleConfigAlts(t *testing.T) {
 				t.Errorf("%s: altKey(%s) = %q, want none", f, pkg, got)
 			}
 		}
+		if err := slo.CheckPackageDownSuccessPct(c.SLO.PackageDownSuccessPct); err != nil {
+			t.Errorf("%s example config: %v", f, err)
+		}
+		if got := c.SLO.ForPackage("mobile").DownSuccessPct; got != 50 {
+			t.Errorf("%s: mobile Down threshold = %v, want 50", f, got)
+		}
+		if got := c.SLO.ForPackage("isp").DownSuccessPct; got != 90 {
+			t.Errorf("%s: isp Down threshold = %v, want the global 90", f, got)
+		}
 		c.SLO.PackageDegradedMs = slo.PackageTargets(c.Packages)
 		for pkg, want := range map[string]float64{"datacenter": 50, "residential-lite": 1000, "mobile_usa": 2000, "unlisted": 50} {
 			if got := c.SLO.DegradedThresholdFor(pkg); got != want {

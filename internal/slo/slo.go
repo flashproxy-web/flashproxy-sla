@@ -50,6 +50,28 @@ type SLO struct {
 	// loader overwrites it from its "packages" list (PackageTargets). An unusable
 	// value (see TargetValid) is ignored. Nil/empty = every package uses DegradedAvgMs.
 	PackageDegradedMs map[string]float64 `json:"package_degraded_ms,omitempty"`
+	// PackageDownSuccessPct is the per-package Down threshold: a vantage-minute is
+	// unavailable when its connect success % is below this value (the package's
+	// DownSuccessPct). Keyed by the exact probe package name, read from the worker's
+	// "slo.package_down_success_pct" (checked by CheckPackageDownSuccessPct). Nil/empty
+	// = every package uses DownSuccessPct. Example: 50 with 3 checks per minute makes
+	// 2 failed checks unavailable and 1 failed check available.
+	PackageDownSuccessPct map[string]float64 `json:"package_down_success_pct,omitempty"`
+}
+
+// CheckPackageDownSuccessPct validates a per-package Down threshold map: every key
+// must be a valid package name and every value must be above 0 and at most 100.
+// An empty map is valid.
+func CheckPackageDownSuccessPct(m map[string]float64) error {
+	for _, pkg := range sortedKeys(m) {
+		if !PackageKeyRe.MatchString(pkg) {
+			return fmt.Errorf("slo.package_down_success_pct: key %q is not a valid package name", pkg)
+		}
+		if v := m[pkg]; !(v > 0 && v <= 100) {
+			return fmt.Errorf("slo.package_down_success_pct[%q]: %v is not in (0, 100]", pkg, v)
+		}
+	}
+	return nil
 }
 
 // MaxPackageDegradedMs is the sanity cap for a "slo.package_degraded_ms" value.
@@ -234,6 +256,10 @@ func (s SLO) ForPackage(pkg string) SLO {
 	// applies), same rule as the worker's alert gate.
 	if ms, ok := s.PackageDegradedMs[pkg]; ok && TargetValid(ms) {
 		s.DegradedAvgMs = ms
+	}
+	// Per-package Down threshold (validated by CheckPackageDownSuccessPct at startup).
+	if pct, ok := s.PackageDownSuccessPct[pkg]; ok && pct > 0 && pct <= 100 {
+		s.DownSuccessPct = pct
 	}
 	return s
 }

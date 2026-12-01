@@ -44,7 +44,9 @@
     "package_degraded_ms": {
       "residential": 1000, "residential-lite": 1000, "mobile": 2000, "mobile_usa": 2000,
       "resi": 1000, "lite": 1000, "mobile_us": 2000
-    }
+    },
+    "//package_down_success_pct": "Per-package Down threshold: a vantage-minute is unavailable when its connect success % is below this value, in (0, 100], keyed by the exact probe package name. Unlisted packages use down_success_pct. 50 with a 20 s probe interval (3 checks a minute) means 2 failed checks make the minute unavailable, 1 does not.",
+    "package_down_success_pct": { "mobile": 50 }
   },
 
   "//connect_targets": "The connect scenario probes a stratified sample of this pool each cycle: the origin (group 'origin', ALWAYS probed = availability floor) plus one endpoint from each of GroupsPerCycle other provider groups. Best result wins (lowest ttfb); Down only if every sampled endpoint fails. All are HTTP/80 connectivity checks with a fetchable body or 204 — never :443 CONNECT-only (that zeros ttfb). The pool below is shared; give v6 packages the v6 origin. The legacy singular connect_target/origin_get is still honored as a one-element fallback.",
