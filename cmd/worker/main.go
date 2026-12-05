@@ -213,6 +213,13 @@ func loadConfig(p string) Config {
 	for _, pkg := range ignored {
 		log.Printf("config: slo.package_degraded_ms[%q]: %v is not a whole number >= 1, ignored (global degraded_avg_ms applies)", pkg, c.SLO.PackageDegradedMs[pkg])
 	}
+	// slo.package_down_success_pct: per-package Down threshold (ForPackage applies it).
+	if err := slo.CheckPackageDownSuccessPct(c.SLO.PackageDownSuccessPct); err != nil {
+		log.Fatalf("config: %v", err)
+	}
+	for pkg, pct := range c.SLO.PackageDownSuccessPct {
+		log.Printf("config: package %q Down threshold %v%% connect success (global %v%%)", pkg, pct, c.SLO.DownSuccessPct)
+	}
 	if c.AdaptiveAlert {
 		s, err := c.AdaptiveAlertTuning.Build(int(math.Round(c.SLO.DegradedAvgMs)))
 		if err != nil {

@@ -72,6 +72,23 @@ func IncidentsSQL(db string, windowMin int, s SLO, alts []Package) string {
 		thrExpr = "multiIf(" + strings.Join(thr, ", ") + ", " + thrExpr + ")"
 	}
 
+	// per-package Down threshold, as ForPackage resolves it (same key order rule).
+	var dn []string
+	dkeys := make([]string, 0, len(s.PackageDownSuccessPct))
+	for k := range s.PackageDownSuccessPct {
+		dkeys = append(dkeys, k)
+	}
+	sort.Strings(dkeys)
+	for _, k := range dkeys {
+		if pct := s.PackageDownSuccessPct[k]; pct > 0 && pct <= 100 {
+			dn = append(dn, fmt.Sprintf("pkg = %s, %s", sqlStr(k), sqlNum(pct)))
+		}
+	}
+	downExpr := sqlNum(s.DownSuccessPct)
+	if len(dn) > 0 {
+		downExpr = "multiIf(" + strings.Join(dn, ", ") + ", " + downExpr + ")"
+	}
+
 	return fmt.Sprintf(`
 WITH
   -- raw rows -> canonical package; is_alt = 1 for rows under an alt key
@@ -139,7 +156,7 @@ SELECT pkg AS package, state AS type,
        min(t) AS start, max(t) + 60 AS end, count() AS minutes
 FROM runs
 GROUP BY pkg, state, k
-ORDER BY package, start`, db, windowMin, mapping, sqlNum(s.DownSuccessPct), thrExpr, s.DegradedForMin)
+ORDER BY package, start`, db, windowMin, mapping, downExpr, thrExpr, s.DegradedForMin)
 }
 
 // FetchIncidentsAlts runs IncidentsSQL and returns the incidents, same as

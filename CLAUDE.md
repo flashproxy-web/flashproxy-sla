@@ -290,8 +290,17 @@ Cloudflare. **Phase 2 is not set up**; the cache headers below exist for it, and
 - `config/worker.example.json` has example probe entries (`targets`) for residential, residential-lite,
   mobile and mobile_usa (`${RESI_PROXY_URL}`, `${LITE_PROXY_URL}`, `${MOBILE_PROXY_URL}`,
   `${MOBILE_US_PROXY_URL}`; names taken from the zest env template). They are not in the live worker config.
-- The credit port in `flash-staff-dash` does not yet read the per-package thresholds, so **do not set
-  `target_ms` overrides in a live config until it does.**
+- **Per-package Down threshold (`slo.package_down_success_pct`).** A map in the `slo` block of BOTH
+  configs (it is not part of the `packages` list): package key -> connect success % in (0, 100]; a
+  vantage-minute below it is unavailable. Unlisted packages use `down_success_pct` (90). `ForPackage`
+  applies it, so the rollup, per-vantage detail, events, alerts and `IncidentsSQL` all follow it; it is
+  published in `/api/meta`'s `slo` block. The worker keys it by probe package name, the website by short
+  key. Both binaries refuse to start on a bad key or value (`slo.CheckPackageDownSuccessPct`) and log each
+  override. **Set the same map in `worker.json` and `website.json`**: with it in only one, the page
+  (status, uptime, `/incidents`, `/sla` credits) and the worker's events and Discord alerts disagree on
+  which minutes are Down. The examples set `mobile` to 50 (3 checks a minute: 2 failures = Down, 1 is not).
+- The credit port in `flash-staff-dash` does not yet read the per-package thresholds (`target_ms` or
+  `package_down_success_pct`), so **do not set either override in a live config until it does.**
 
 ### Known gaps
 
