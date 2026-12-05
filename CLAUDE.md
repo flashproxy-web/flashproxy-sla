@@ -193,8 +193,11 @@ yet.** Its HTML responses come back `cf-cache-status: DYNAMIC` even though the o
   with `public, max-age=60` (`negativeCacheControl`), a negative answer meant to be cached briefly. Do not
   add a rule that forces 404s to bypass the cache or that overrides this header; honouring the origin
   header already gives both behaviours.
-- Check afterwards: `curl -sI https://<public-host>/<package>` twice; the second response
-  should show `cf-cache-status: HIT` with an `age:` header. `/nosuchthing.tmpl` and `/app.js` should not.
+- Check afterwards: `curl -sI https://<public-host>/<package>` twice, for a package that has probe
+  rows. Both responses must be `HTTP 200` with `cache-control: public, max-age=300`, and the second
+  must show `cf-cache-status: HIT` with an `age:` header. A `HIT` on a 404 proves nothing (an unknown
+  package is a cacheable 404, see below), and a 200 with `no-cache`/`no-store` means the chip rollup
+  failed, so it is not cached by design. `/nosuchthing.tmpl` and `/app.js` should never be a `HIT`.
 
 - **`/`** is the status page: legend at the top, one card per product with a status square, the
   display name (`name` from the `packages` list, else the short key) as a stretched link to `/<package>`,
