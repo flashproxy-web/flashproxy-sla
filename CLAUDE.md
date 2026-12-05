@@ -185,10 +185,14 @@ Shared `internal/` packages:
 
 Origin: the site listens on `127.0.0.1:8080` (`sla-website`). Public host: the site's public
 hostname (`<public-host>` below), proxied through Cloudflare. **Cloudflare caching is not enabled
-yet.** Its HTML responses come back `cf-cache-status: DYNAMIC` even though the origin sends `public, max-age=…` (Cloudflare does not cache
-HTML by default). The origin headers below are correct and are what the Cache Rule must respect.
+yet.** Its HTML responses come back `cf-cache-status: DYNAMIC` even though the origin sends
+`public, max-age=…` (Cloudflare does not cache HTML by default). The origin headers below are correct and are what the Cache Rule must respect.
 - To enable: one Cache Rule on `<public-host>` only, cache eligible, honour the
-  origin's `Cache-Control` (Edge TTL = use origin). Error responses are `no-store` and must not be cached.
+  origin's `Cache-Control` (Edge TTL = use origin). Error responses are `no-store` and must not be cached,
+  with one deliberate exception: an unknown package (a valid single-segment name with no rows) is a 404
+  with `public, max-age=60` (`negativeCacheControl`), a negative answer meant to be cached briefly. Do not
+  add a rule that forces 404s to bypass the cache or that overrides this header; honouring the origin
+  header already gives both behaviours.
 - Check afterwards: `curl -sI https://<public-host>/<package>` twice; the second response
   should show `cf-cache-status: HIT` with an `age:` header. `/nosuchthing.tmpl` and `/app.js` should not.
 
