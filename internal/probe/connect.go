@@ -246,7 +246,7 @@ func httpsRedirectOK(status int, location, host, reqPath string) bool {
 	if p := u.Port(); p != "" && p != "443" {
 		return false
 	}
-	want, err := url.Parse(reqPath)
+	want, err := url.ParseRequestURI(reqPath)
 	if err != nil {
 		return false
 	}

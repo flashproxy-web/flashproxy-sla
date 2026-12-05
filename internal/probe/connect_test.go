@@ -228,6 +228,8 @@ func TestHTTPSRedirectOK(t *testing.T) {
 		{301, "https://detectportal.firefox.com/success.txt?a=2", "/success.txt?a=1", false},
 		{301, "https://detectportal.firefox.com/success.txt", "/success.txt?a=1", false},
 		{301, "https://detectportal.firefox.com/success.txt?", "/success.txt", false},
+		{301, "https://detectportal.firefox.com//health/check", "//health/check", true},
+		{301, "https://detectportal.firefox.com/check", "//health/check", false},
 		{301, "https://detectportal.firefox.com/SUCCESS.txt", "/success.txt", false},
 		{301, "https://detectportal.firefox.com", "/", false},
 		{301, "https://detectportal.firefox.com.evil.com/success.txt", "/success.txt", false},
