@@ -187,8 +187,13 @@ Origin: the site listens on `127.0.0.1:8080` (`sla-website`). Public host: the s
 hostname (`<public-host>` below), proxied through Cloudflare. **Cloudflare caching is not enabled
 yet.** Its HTML responses come back `cf-cache-status: DYNAMIC` even though the origin sends
 `public, max-age=…` (Cloudflare does not cache HTML by default). The origin headers below are correct and are what the Cache Rule must respect.
-- To enable: one Cache Rule on `<public-host>` only, cache eligible, honour the
-  origin's `Cache-Control` (Edge TTL = use origin). Error responses are `no-store` and must not be cached,
+- To enable: one Cache Rule on `<public-host>` only, cache eligible, Edge TTL **"Use cache-control
+  header if present, bypass cache if not"** (API `edge_ttl.mode: bypass_by_default`). Not "use default
+  Cloudflare caching behavior if not" (`respect_origin`): `/healthz`, `/livez`, `/robots.txt`,
+  `/sitemap.xml` and `/llms.txt` answer 200 with no `Cache-Control`, and under that option Cloudflare
+  would cache them with its default TTL, so a cached `/healthz` "ok" would hide a later ClickHouse
+  failure. Responses that do send a header (e.g. `public, max-age=300` on a package page) follow it
+  either way. Error responses are `no-store` and must not be cached,
   with one deliberate exception: an unknown package (a valid single-segment name with no rows) is a 404
   with `public, max-age=60` (`negativeCacheControl`), a negative answer meant to be cached briefly. Do not
   add a rule that forces 404s to bypass the cache or that overrides this header; honouring the origin
