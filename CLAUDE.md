@@ -203,9 +203,12 @@ yet.** Its HTML responses come back `cf-cache-status: DYNAMIC` even though the o
 - Check afterwards: `curl -sI https://<public-host>/<package>` twice, for a package that has probe
   rows. Both responses must be `HTTP 200` with `cache-control: public, max-age=300`, and the second
   must show `cf-cache-status: HIT` with an `age:` header. A `HIT` on a 404 proves nothing (an unknown
-  package is a cacheable 404, see below). A 200 that is not cached is not always a failure: `no-cache`
+  package is a cacheable 404, see below). A 200 that is not a `HIT` is not always a failure: `no-cache`
   means the chip rollup succeeded but had no vantages for the package, and only `no-store` means the
-  rollup query failed; neither is cached, by design. `/nosuchthing.tmpl` and `/app.js` should never be a `HIT`.
+  rollup query failed. `no-store` is never stored. `no-cache` may be: with Origin Cache Control on
+  (Cloudflare's default on Free, Pro and Business plans) Cloudflare stores the response and revalidates
+  it on every request, so it shows `REVALIDATED` or `EXPIRED`, not `BYPASS`, and that is not a cache
+  failure. `/nosuchthing.tmpl` and `/app.js` should never be a `HIT`.
 
 - **`/`** is the status page: legend at the top, one card per product with a status square, the
   display name (`name` from the `packages` list, else the short key) as a stretched link to `/<package>`,
