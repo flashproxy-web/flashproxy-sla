@@ -31,6 +31,26 @@ type Endpoint struct {
 	// availability floor and guarantees a cycle can never draw an all-blocked
 	// sample of third parties.
 	Group string `json:"group"`
+	// AcceptHTTPSRedirect (opt-in, default false) counts a 301/302/307/308 from
+	// Path that points to https://<same host>/<same path>?<same query> (port
+	// empty or 443) as a success on the diagnostic connect_probe row, with
+	// ErrorType "redirect_https". Such a row never wins the SLO's connect row:
+	// ConnectBest scores it as the origin_status_<code> failure it is without
+	// the option. For plain-HTTP connectivity checks that some proxy egresses
+	// upgrade to https.
+	AcceptHTTPSRedirect bool `json:"accept_https_redirect"`
+}
+
+// ErrRedirectHTTPS is the ErrorType of a success=1 row whose GET answered an
+// accepted same-host https redirect (see Endpoint.AcceptHTTPSRedirect).
+const ErrRedirectHTTPS = "redirect_https"
+
+// connectOpts are optional per-target settings for connectScenario. They are
+// set only by ConnectBest, which scores an accepted redirect as a failure on the
+// connect row (sloView); there is deliberately no exported way to pass them, so
+// a redirect success can never be stored as a connect row.
+type connectOpts struct {
+	AcceptHTTPSRedirect bool
 }
 
 // GroupsPerCycle is how many non-origin provider groups are sampled each cycle
@@ -87,19 +107,24 @@ func ConnectBest(proxy *url.URL, eps []Endpoint, timeout time.Duration) (best mo
 	sample := stratifiedSample(eps, GroupsPerCycle)
 
 	results := make([]model.ProbeResult, len(sample))
+	statuses := make([]int, len(sample))
 	var wg sync.WaitGroup
 	for i, ep := range sample {
 		wg.Add(1)
 		go func(i int, ep Endpoint) {
 			defer wg.Done()
-			results[i] = ConnectScenario(proxy, ep.Target, ep.Path, timeout)
+			results[i], statuses[i] = connectScenario(proxy, ep.Target, ep.Path, timeout, connectOpts{AcceptHTTPSRedirect: ep.AcceptHTTPSRedirect})
 		}(i, ep)
 	}
 	wg.Wait()
 
-	best = results[0]
-	for _, r := range results[1:] {
-		best = betterConnect(best, r)
+	// SLO safety: an accepted https redirect never wins (or even counts as a
+	// success for) the connect row. It is scored as the origin_status_<code>
+	// failure it would be without the option, so the connect row is exactly
+	// what it was before the option existed.
+	best = sloView(results[0], statuses[0])
+	for i, r := range results[1:] {
+		best = betterConnect(best, sloView(r, statuses[i+1]))
 	}
 
 	// Per-target diagnostic rows under a separate scenario. The SLO reads only
@@ -112,6 +137,16 @@ func ConnectBest(proxy *url.URL, eps []Endpoint, timeout time.Duration) (best mo
 		probes[i] = r
 	}
 	return best, probes
+}
+
+// sloView returns r as the connect row must see it: an accepted-redirect
+// success becomes the origin_status_<status> failure it is without the option.
+func sloView(r model.ProbeResult, status int) model.ProbeResult {
+	if r.Success == 1 && r.ErrorType == ErrRedirectHTTPS {
+		r.Success = 0
+		r.ErrorType = "origin_status_" + strconv.Itoa(status)
+	}
+	return r
 }
 
 // betterConnect prefers a success over a failure; between two successes the lower
@@ -137,6 +172,13 @@ func betterConnect(a, b model.ProbeResult) model.ProbeResult {
 // reachability and capture ttfb_ms (use against the self-hosted origin; for real
 // :443 sites leave it empty and the established connection is the signal).
 func ConnectScenario(proxy *url.URL, target, originGet string, timeout time.Duration) model.ProbeResult {
+	r, _ := connectScenario(proxy, target, originGet, timeout, connectOpts{})
+	return r
+}
+
+// connectScenario also returns the GET's HTTP status (0 when no GET was made or
+// it failed), which ConnectBest needs to score an accepted redirect.
+func connectScenario(proxy *url.URL, target, originGet string, timeout time.Duration, opts connectOpts) (model.ProbeResult, int) {
 	r := model.ProbeResult{Scenario: scn("connect", proxy), Proto: "http", Target: target, TS: time.Now().UTC()}
 	start := time.Now()
 	conn, br, dialMs, connMs, et := openTunnel(proxy, target, timeout)
@@ -144,30 +186,71 @@ func ConnectScenario(proxy *url.URL, target, originGet string, timeout time.Dura
 	if et != "" {
 		r.ErrorType = et
 		r.TotalMS = ms(time.Since(start))
-		return r
+		return r, 0
 	}
 	defer conn.Close()
 
+	status := 0
 	if originGet != "" {
-		ttfb, n, _, status, et2 := getOverTunnel(conn, br, hostOnly(target), originGet, timeout)
+		ttfb, n, _, st, loc, locErr, et2 := getOverTunnelLoc(conn, br, hostOnly(target), originGet, timeout)
+		status = st
 		r.TTFBMS, r.Bytes = ttfb, uint64(n)
 		if et2 != "" {
 			r.ErrorType = et2
 			r.TotalMS = ms(time.Since(start))
-			return r
+			return r, 0
 		}
 		// Accept any 2xx. Connectivity-check endpoints answer 200 (with a tiny
 		// body) or 204 (No Content) — both are "reachable", and both record ttfb
 		// at the headers, so the latency metric stays meaningful.
 		if status < 200 || status >= 300 {
+			if opts.AcceptHTTPSRedirect && locErr == nil && httpsRedirectOK(status, loc, hostOnly(target), originGet) {
+				r.Success = 1
+				r.ErrorType = ErrRedirectHTTPS
+				r.TotalMS = ms(time.Since(start))
+				return r, status
+			}
 			r.ErrorType = "origin_status_" + strconv.Itoa(status)
 			r.TotalMS = ms(time.Since(start))
-			return r
+			return r, status
 		}
 	}
 	r.Success = 1
 	r.TotalMS = ms(time.Since(start))
-	return r
+	return r, status
+}
+
+// httpsRedirectOK reports whether a redirect answer to GET reqPath on host is the
+// plain "same URL, but https" upgrade: status 301/302/307/308 and a Location that
+// is an absolute https URL (scheme case-insensitive) to the same hostname
+// (case-insensitive), port empty or 443, the same escaped path and the same raw
+// query, with no userinfo and no fragment. Anything else (relative, empty,
+// another host/port/path/query) is not accepted.
+func httpsRedirectOK(status int, location, host, reqPath string) bool {
+	switch status {
+	case 301, 302, 307, 308:
+	default:
+		return false
+	}
+	if location == "" {
+		return false
+	}
+	u, err := url.Parse(location)
+	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Opaque != "" ||
+		u.User != nil || u.Fragment != "" || u.RawFragment != "" || strings.Contains(location, "#") {
+		return false
+	}
+	if u.Host == "" || !strings.EqualFold(u.Hostname(), host) {
+		return false
+	}
+	if p := u.Port(); p != "" && p != "443" {
+		return false
+	}
+	want, err := url.ParseRequestURI(reqPath)
+	if err != nil {
+		return false
+	}
+	return u.EscapedPath() == want.EscapedPath() && u.RawQuery == want.RawQuery && u.ForceQuery == want.ForceQuery
 }
 
 // ms converts a duration to milliseconds, ROUNDING to nearest (not truncating) so a
