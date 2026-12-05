@@ -193,7 +193,9 @@ yet.** Its HTML responses come back `cf-cache-status: DYNAMIC` even though the o
   `/sitemap.xml` and `/llms.txt` answer 200 with no `Cache-Control`, and under that option Cloudflare
   would cache them with its default TTL, so a cached `/healthz` "ok" would hide a later ClickHouse
   failure. Responses that do send a header (e.g. `public, max-age=300` on a package page) follow it
-  either way. Error responses are `no-store` and must not be cached,
+  either way. Same rule, Browser TTL **"Respect origin"** (API `browser_ttl.mode: respect_origin`):
+  left unset it follows the zone's Browser Cache TTL, which can raise a browser's TTL above the
+  origin `max-age`. Error responses are `no-store` and must not be cached,
   with one deliberate exception: an unknown package (a valid single-segment name with no rows) is a 404
   with `public, max-age=60` (`negativeCacheControl`), a negative answer meant to be cached briefly. Do not
   add a rule that forces 404s to bypass the cache or that overrides this header; honouring the origin
@@ -201,8 +203,9 @@ yet.** Its HTML responses come back `cf-cache-status: DYNAMIC` even though the o
 - Check afterwards: `curl -sI https://<public-host>/<package>` twice, for a package that has probe
   rows. Both responses must be `HTTP 200` with `cache-control: public, max-age=300`, and the second
   must show `cf-cache-status: HIT` with an `age:` header. A `HIT` on a 404 proves nothing (an unknown
-  package is a cacheable 404, see below), and a 200 with `no-cache`/`no-store` means the chip rollup
-  failed, so it is not cached by design. `/nosuchthing.tmpl` and `/app.js` should never be a `HIT`.
+  package is a cacheable 404, see below). A 200 that is not cached is not always a failure: `no-cache`
+  means the chip rollup succeeded but had no vantages for the package, and only `no-store` means the
+  rollup query failed; neither is cached, by design. `/nosuchthing.tmpl` and `/app.js` should never be a `HIT`.
 
 - **`/`** is the status page: legend at the top, one card per product with a status square, the
   display name (`name` from the `packages` list, else the short key) as a stretched link to `/<package>`,
