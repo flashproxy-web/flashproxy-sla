@@ -189,7 +189,7 @@ func TestConnectScenarioHTTPSRedirect(t *testing.T) {
 			defer srv.Close()
 			target = strings.TrimPrefix(srv.URL, "http://")
 
-			r := ConnectScenarioOpts(px, target, path, 3*time.Second, ConnectOpts{AcceptHTTPSRedirect: true})
+			r, _ := connectScenario(px, target, path, 3*time.Second, connectOpts{AcceptHTTPSRedirect: true})
 			if c.accept {
 				if r.Success != 1 || r.ErrorType != ErrRedirectHTTPS {
 					t.Fatalf("want success=1 %s, got success=%d err=%q", ErrRedirectHTTPS, r.Success, r.ErrorType)
@@ -208,13 +208,9 @@ func TestConnectScenarioHTTPSRedirect(t *testing.T) {
 func TestConnectScenarioRedirectOptionOff(t *testing.T) {
 	px := testProxy(t)
 	target := redirectOrigin(t, 301, "https://127.0.0.1/success.txt")
-	for _, r := range []model.ProbeResult{
-		ConnectScenario(px, target, "/success.txt", 3*time.Second),
-		ConnectScenarioOpts(px, target, "/success.txt", 3*time.Second, ConnectOpts{}),
-	} {
-		if r.Success != 0 || r.ErrorType != "origin_status_301" {
-			t.Fatalf("option off must keep origin_status_301, got success=%d err=%q", r.Success, r.ErrorType)
-		}
+	r := ConnectScenario(px, target, "/success.txt", 3*time.Second)
+	if r.Success != 0 || r.ErrorType != "origin_status_301" {
+		t.Fatalf("option off must keep origin_status_301, got success=%d err=%q", r.Success, r.ErrorType)
 	}
 }
 

@@ -45,8 +45,11 @@ type Endpoint struct {
 // accepted same-host https redirect (see Endpoint.AcceptHTTPSRedirect).
 const ErrRedirectHTTPS = "redirect_https"
 
-// ConnectOpts are optional per-target settings for ConnectScenarioOpts.
-type ConnectOpts struct {
+// connectOpts are optional per-target settings for connectScenario. They are
+// set only by ConnectBest, which scores an accepted redirect as a failure on the
+// connect row (sloView); there is deliberately no exported way to pass them, so
+// a redirect success can never be stored as a connect row.
+type connectOpts struct {
 	AcceptHTTPSRedirect bool
 }
 
@@ -110,7 +113,7 @@ func ConnectBest(proxy *url.URL, eps []Endpoint, timeout time.Duration) (best mo
 		wg.Add(1)
 		go func(i int, ep Endpoint) {
 			defer wg.Done()
-			results[i], statuses[i] = connectScenario(proxy, ep.Target, ep.Path, timeout, ConnectOpts{AcceptHTTPSRedirect: ep.AcceptHTTPSRedirect})
+			results[i], statuses[i] = connectScenario(proxy, ep.Target, ep.Path, timeout, connectOpts{AcceptHTTPSRedirect: ep.AcceptHTTPSRedirect})
 		}(i, ep)
 	}
 	wg.Wait()
@@ -169,18 +172,13 @@ func betterConnect(a, b model.ProbeResult) model.ProbeResult {
 // reachability and capture ttfb_ms (use against the self-hosted origin; for real
 // :443 sites leave it empty and the established connection is the signal).
 func ConnectScenario(proxy *url.URL, target, originGet string, timeout time.Duration) model.ProbeResult {
-	return ConnectScenarioOpts(proxy, target, originGet, timeout, ConnectOpts{})
-}
-
-// ConnectScenarioOpts is ConnectScenario with per-target options.
-func ConnectScenarioOpts(proxy *url.URL, target, originGet string, timeout time.Duration, opts ConnectOpts) model.ProbeResult {
-	r, _ := connectScenario(proxy, target, originGet, timeout, opts)
+	r, _ := connectScenario(proxy, target, originGet, timeout, connectOpts{})
 	return r
 }
 
 // connectScenario also returns the GET's HTTP status (0 when no GET was made or
 // it failed), which ConnectBest needs to score an accepted redirect.
-func connectScenario(proxy *url.URL, target, originGet string, timeout time.Duration, opts ConnectOpts) (model.ProbeResult, int) {
+func connectScenario(proxy *url.URL, target, originGet string, timeout time.Duration, opts connectOpts) (model.ProbeResult, int) {
 	r := model.ProbeResult{Scenario: scn("connect", proxy), Proto: "http", Target: target, TS: time.Now().UTC()}
 	start := time.Now()
 	conn, br, dialMs, connMs, et := openTunnel(proxy, target, timeout)
