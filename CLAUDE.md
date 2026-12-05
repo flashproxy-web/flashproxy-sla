@@ -183,13 +183,13 @@ Shared `internal/` packages:
 
 ## Public site (`cmd/website`, `web/`)
 
-Origin: the site listens on `127.0.0.1:8080` (`sla-website`). Public host: `sla-kalyper.flashproxy.com`,
-proxied through Cloudflare. **Cloudflare caching is not enabled yet.** Its HTML responses come back
-`cf-cache-status: DYNAMIC` even though the origin sends `public, max-age=…` (Cloudflare does not cache
+Origin: the site listens on `127.0.0.1:8080` (`sla-website`). Public host: the site's public
+hostname (`<public-host>` below), proxied through Cloudflare. **Cloudflare caching is not enabled
+yet.** Its HTML responses come back `cf-cache-status: DYNAMIC` even though the origin sends `public, max-age=…` (Cloudflare does not cache
 HTML by default). The origin headers below are correct and are what the Cache Rule must respect.
-- To enable: one Cache Rule on the `sla-kalyper.flashproxy.com` host only, cache eligible, honour the
+- To enable: one Cache Rule on `<public-host>` only, cache eligible, honour the
   origin's `Cache-Control` (Edge TTL = use origin). Error responses are `no-store` and must not be cached.
-- Check afterwards: `curl -sI https://sla-kalyper.flashproxy.com/datacenter` twice; the second response
+- Check afterwards: `curl -sI https://<public-host>/<package>` twice; the second response
   should show `cf-cache-status: HIT` with an `age:` header. `/nosuchthing.tmpl` and `/app.js` should not.
 
 - **`/`** is the status page: legend at the top, one card per product with a status square, the
@@ -401,7 +401,7 @@ and website users read statements with no grant change.
 - **`deploy/clickhouse-deploy-prompt.md`** + **`deploy/bootstrap-roles.sh`** — runbook + script
   for the self-hosted ClickHouse: loopback bind, UTC timezone, `select_from_system_db_requires_grant`
   + query masking (so the published reader can't read `system.*`), the schema incl. the ledger,
-  the scoped roles, exposed only via a Cloudflare tunnel at `ch.flashproxy.com`.
+  the scoped roles, exposed only via a Cloudflare tunnel on the ClickHouse public hostname.
 
 ### Operating the live deployment (hard-won)
 
