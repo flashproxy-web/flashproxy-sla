@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html/template"
+	"log"
 	"net/http"
 	"regexp"
 	"strings"
@@ -100,6 +101,10 @@ const (
 	monthlyPathFmt = "2006-01"
 	monthlySettle  = 24 * time.Hour // a closed month is refetched hourly this long after it ends
 	monthlyFrozen  = "public, max-age=86400"
+	// monthlyFetchTimeout bounds one whole month refresh: a discovery query and
+	// one query per package group, one after another. Each query is still bounded
+	// by the ClickHouse client's own timeout, so one slow query cannot take it all.
+	monthlyFetchTimeout = 2 * time.Minute
 )
 
 // monthPath is the page of the month starting at start.
@@ -141,7 +146,7 @@ func (c *monthCaches) ensure(start time.Time) *weeklyCache {
 	defer c.mu.Unlock()
 	wc := c.m[start.Unix()]
 	if wc == nil {
-		wc = &weeklyCache{now: c.now}
+		wc = &weeklyCache{now: c.now, name: "monthly " + start.UTC().Format(monthlyPathFmt), timeout: monthlyFetchTimeout}
 		c.m[start.Unix()] = wc
 	}
 	return wc
@@ -162,10 +167,12 @@ func (s *server) fetchMonth(start time.Time) func(context.Context) (*weeklyData,
 	return func(ctx context.Context) (*weeklyData, error) {
 		from, to := start.Unix(), start.AddDate(0, 1, 0).Unix()
 		now := s.months.clock()
+		t0 := time.Now()
 		prs, err := slo.RollupPackagesRange(ctx, s.ch, s.cfg.ClickHouse.DB, from, to, now, s.cfg.SLO, s.cfg.Packages)
 		if err != nil {
 			return nil, err
 		}
+		log.Printf("monthly refresh %s: %d packages, %.1fs", start.UTC().Format(monthlyPathFmt), len(prs), time.Since(t0).Seconds())
 		openEnd := monthlyCurOpenEnd
 		if now.Unix() >= to {
 			openEnd = "continues into " + time.Unix(to, 0).UTC().Format(monthlyTitleFmt)

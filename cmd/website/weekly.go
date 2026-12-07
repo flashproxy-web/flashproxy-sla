@@ -324,7 +324,9 @@ func buildPeriod(prs []slo.PackageRollup, cfg Config, rowOf func(slo.PackageRoll
 // "data as of" time. Before the first success there is no value and the handler
 // answers 503.
 type weeklyCache struct {
-	now func() time.Time
+	now     func() time.Time
+	name    string        // in log lines; "" = "weekly"
+	timeout time.Duration // of one whole refresh; 0 = weeklyFetchTimeout
 
 	running sync.Mutex // held for the length of one refresh
 	mu      sync.RWMutex
@@ -371,7 +373,14 @@ func (c *weeklyCache) refresh(ctx context.Context, fetch func(context.Context) (
 		return nil
 	}
 	defer c.running.Unlock()
-	ctx, cancel := context.WithTimeout(ctx, weeklyFetchTimeout)
+	timeout, name := c.timeout, c.name
+	if timeout <= 0 {
+		timeout = weeklyFetchTimeout
+	}
+	if name == "" {
+		name = "weekly"
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	d, err := safeFetch(ctx, fetch)
 	if err == nil && d == nil {
@@ -381,7 +390,7 @@ func (c *weeklyCache) refresh(ctx context.Context, fetch func(context.Context) (
 	defer c.mu.Unlock()
 	if err != nil {
 		c.fails++
-		log.Printf("weekly refresh failed (%d): %v", c.fails, err)
+		log.Printf("%s refresh failed (%d): %v", name, c.fails, err)
 		return err
 	}
 	d.FetchedAt = c.clock()

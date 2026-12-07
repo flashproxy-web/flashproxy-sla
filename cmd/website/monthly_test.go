@@ -292,3 +292,16 @@ func TestMonthlyOpenEndText(t *testing.T) {
 		t.Errorf("degraded events = %s", got)
 	}
 }
+
+// A month refresh (several queries in a row) gets monthlyFetchTimeout, longer
+// than weekly's single-query budget.
+func TestMonthlyFetchTimeout(t *testing.T) {
+	c := newMonthCaches(time.Now).ensure(time.Unix(mDec, 0))
+	_ = c.refresh(context.Background(), func(ctx context.Context) (*weeklyData, error) {
+		dl, ok := ctx.Deadline()
+		if left := time.Until(dl); !ok || left <= weeklyFetchTimeout || left > monthlyFetchTimeout {
+			t.Errorf("month fetch deadline in %v (ok=%v), want (%v, %v]", left, ok, weeklyFetchTimeout, monthlyFetchTimeout)
+		}
+		return &weeklyData{}, nil
+	})
+}

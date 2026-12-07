@@ -302,7 +302,9 @@ yet.** Its HTML responses come back `cf-cache-status: DYNAMIC` even though the o
   because a month is ~1M minute rows. One background cache per month (`monthCaches`), checked every
   minute, newest first: the current month refreshed every 5 min; a closed month at once if its value was
   fetched while it was open, then hourly until a value fetched `monthlySettle` (24 h) after its end, after
-  which it is final and never refetched. Stale = current older than 15 min, closed-not-final older than
+  which it is final and never refetched. One month refresh has `monthlyFetchTimeout` (2 min) in all,
+  each query still capped by the ClickHouse client timeout; each success logs `monthly refresh YYYY-MM: N
+  packages, Xs`. Stale = current older than 15 min, closed-not-final older than
   3 h, or closed but fetched while open: warning line + `no-store`. Otherwise `public, max-age=3600`, final
   months `public, max-age=86400`. A month not fetched yet (after a restart) answers 503 "warming up". The
   sitemap lists every month page. The month switcher (previous, this, next month, those that have a
