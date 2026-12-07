@@ -446,6 +446,11 @@ and website users read statements with no grant change.
   nothing runs on AWS. Live configs are `/opt/flashproxy/sla/worker.json` and `website.json`;
   secrets are in root-only env files there (`.env`, `worker.env`, `website.env`, `ledger.env`)
   — never print, copy or commit them, and never put secrets in git.
+- **The website binary and `web/` are one unit: deploy and roll back both together.** Templates are
+  parsed at startup, so a mismatched pair stops the whole site, not one page: since 1.0.0 the shared
+  footer calls the `version` template func (an older binary cannot parse the new `web/`) and the binary
+  requires `monthly.html.tmpl` (it cannot start with an older `web/`). Keep the previous `web/` next to
+  the previous binary.
 - **Manual deploy:** `make build` in the repo, copy the binaries and `web/` to
   `/opt/flashproxy/sla`, restart the unit. Website checklist (do not run unasked):
   1. Build the website binary (`make website`).

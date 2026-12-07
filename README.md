@@ -202,6 +202,9 @@ allowed); a worker config with a `packages` key refuses to start:
 
 ## Deploy
 
+- **Website binary + `web/`** — one unit: deploy and roll back both together. The
+  templates are parsed at startup, so a binary with a `web/` from another release
+  does not start.
 - **`deploy/clickhouse-deploy-prompt.md`** — runbook to bring up a self-hosted
   ClickHouse on a bare-metal host: loopback bind + kernel-reserved ports, the three
   roles, exposed only via a Cloudflare tunnel (`ch.flashproxy.com`).
