@@ -108,8 +108,6 @@ func TestMonthlyRefreshAndPages(t *testing.T) {
 	body := wkGet(s, "/monthly").Body.String()
 	for _, want := range []string{
 		"<title>FlashProxy SLA - December 2026</title>",
-		`<a href="/monthly" class="plain bold" aria-current="page">[ December 2026 ]</a>`,
-		`<a href="/monthly?month=previous" class="plain">[ November 2026 ]</a>`,
 		`<a href="/monthly" class="plain bold" aria-current="page">[ Monthly ]</a>`,
 		"Every product in December 2026 (UTC) so far",
 		"grid-template-columns:repeat(93,1fr)",
@@ -126,13 +124,15 @@ func TestMonthlyRefreshAndPages(t *testing.T) {
 	if strings.Contains(body, "ZgotmplZ") {
 		t.Errorf("/monthly: escaping failure")
 	}
+	// The month switcher is hidden (a template comment): no trace in the page.
+	if strings.Contains(body, "mnav") || strings.Contains(body, "[ November 2026 ]") {
+		t.Errorf("/monthly shows the hidden month switcher")
+	}
 
 	w := wkGet(s, "/monthly?month=previous")
 	body = w.Body.String()
 	for _, want := range []string{
 		"<title>FlashProxy SLA - November 2026</title>",
-		`<a href="/monthly?month=previous" class="plain bold" aria-current="page">[ November 2026 ]</a>`,
-		`<a href="/monthly" class="plain">[ December 2026 ]</a>`,
 		"grid-template-columns:repeat(90,1fr)",
 		`href="https://status.example/monthly?month=previous"`,
 	} {
@@ -189,8 +189,11 @@ func TestMonthlyDue(t *testing.T) {
 		t.Errorf("December after the rollover: %d blocks, last future=%v", n, p.Rows[0].Blocks[92].Future)
 	}
 	body := wkGet(s, "/monthly").Body.String()
-	if !strings.Contains(body, "[ December 2026 ]") || !strings.Contains(body, "[ January 2027 ]") {
-		t.Errorf("switcher after rollover: %s", body)
+	if !strings.Contains(body, "<title>FlashProxy SLA - January 2027</title>") {
+		t.Errorf("/monthly after rollover is not January 2027")
+	}
+	if body := wkGet(s, "/monthly?month=previous").Body.String(); !strings.Contains(body, "<title>FlashProxy SLA - December 2026</title>") {
+		t.Errorf("previous month after rollover is not December 2026")
 	}
 }
 

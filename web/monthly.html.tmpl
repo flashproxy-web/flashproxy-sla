@@ -21,7 +21,10 @@
   <div class="wrap">
     {{template "header" .}}
 
+    {{/* Month switcher, hidden for now (the pages still answer: /monthly and
+         /monthly?month=previous). To show it again, take it out of this comment.
     <nav class="mnav" aria-label="Month">{{range $i, $m := .Months}}{{if $i}} {{end}}<a href="{{$m.Href}}" class="plain{{if $m.Active}} bold{{end}}"{{if $m.Active}} aria-current="page"{{end}}>[ {{$m.Label}} ]</a>{{end}}</nav>
+    */}}
 
     <section class="intro">
       <p>Every product in {{.Title}} (UTC){{if not .Previous}} so far{{end}}, one block per 8 hours. A product is <strong>Down</strong> only when every vantage point fails the same minute, and <strong>Degraded</strong> when its best-vantage average response time stays above the product's threshold for five consecutive minutes.</p>

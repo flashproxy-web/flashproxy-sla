@@ -297,8 +297,9 @@ yet.** Its HTML responses come back `cf-cache-status: DYNAMIC` even though the o
   before the month cut, overview race rule only while the month is open), fetched one package group
   (short + alt) at a time because a month is ~1M minute rows. Two background caches: current refreshed
   every 5 min, previous hourly, both at once when the month changes (1-minute check). Stale (15 min /
-  3 h) = warning line + `no-store`; otherwise `public, max-age=3600`. The switcher labels come from the
-  cached months. `weekly.js` lays out any number of blocks per row.
+  3 h) = warning line + `no-store`; otherwise `public, max-age=3600`. The month switcher (labels from the
+  cached months) is hidden for now: commented out in `web/monthly.html.tmpl` (a template comment, so
+  nothing reaches the page); the code that fills it (`Months`) stays. `weekly.js` lays out any number of blocks per row.
 
 ### Per-package configuration (`packages`)
 
