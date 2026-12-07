@@ -22,8 +22,10 @@
 --      The monitor signs fresh checkpoints within checkpoint_every_sec.
 --   5. Run cmd/verify.
 --
--- Rollback: restore the backup from step 2 (clickhouse-backup restore), with the
--- workers stopped again.
+-- Rollback: with the workers stopped again, restore the backup from step 2 over the
+-- recreated tables (--rm drops them first; name them so incident_statements is untouched):
+--   clickhouse-backup restore --rm \
+--     -t 'sla.probe_raw,sla.probe_1m,sla.probe_1m_mv,sla.events,sla.ledger,sla.ledger_checkpoints' <backup>
 
 -- The materialised view first, so nothing writes into probe_1m while it is replaced.
 DROP VIEW IF EXISTS sla.probe_1m_mv SYNC;
