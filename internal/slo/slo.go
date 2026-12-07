@@ -552,6 +552,10 @@ type PackageRollup struct {
 	UptimePct     float64
 	Bars          []Bar
 	Vantages      []VantageRollup
+	// PrevStatus is the classified status of the minute just before Bars, when a
+	// slice cut it off (sliceRollup); "" when unknown. It tells an incident that
+	// starts at the first bar from one already in progress. Not in the JSON API.
+	PrevStatus string `json:"-"`
 }
 
 // rollupPackageSeries computes the package's authoritative CROSS-VANTAGE rollup plus
@@ -793,6 +797,10 @@ func trimRollup(pr PackageRollup, blocks int, now int64, s SLO) PackageRollup {
 func sliceRollup(pr PackageRollup, lo, hi int, now int64, s SLO) PackageRollup {
 	n := len(pr.Bars)
 	s = s.withDefaults()
+	pr.PrevStatus = ""
+	if lo > 0 && lo <= n {
+		pr.PrevStatus = pr.Bars[lo-1].Status
+	}
 	pr.Bars = pr.Bars[lo:hi:hi]
 	cur, uptime := summarizeBars(pr.Bars, now, s)
 	pr.Status, pr.ResponseMsAvg, pr.SuccessPct = cur.Status, cur.ResponseMsAvg, cur.SuccessPct

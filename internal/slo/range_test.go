@@ -96,6 +96,9 @@ func TestRollupPackagesRangeClosed(t *testing.T) {
 	if isp.Bars[0].T != from || isp.Bars[len(isp.Bars)-1].T != to-60 {
 		t.Errorf("bars span %d..%d, want %d..%d", isp.Bars[0].T, isp.Bars[len(isp.Bars)-1].T, from, to-60)
 	}
+	if isp.PrevStatus != "degraded" || prs[0].PrevStatus != "no_data" {
+		t.Errorf("PrevStatus isp %q dc %q, want degraded no_data (the last warm-up minute)", isp.PrevStatus, prs[0].PrevStatus)
+	}
 	for m := 0; m < 6; m++ {
 		want := "operational"
 		if m < 4 {

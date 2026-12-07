@@ -305,3 +305,27 @@ func TestMonthlyFetchTimeout(t *testing.T) {
 		return &weeklyData{}, nil
 	})
 }
+
+// An incident at the first minute of the window began before it only when the
+// minute before (PrevStatus, from the warm-up) had the same status; unknown keeps
+// "before".
+func TestMonthlyBeganBefore(t *testing.T) {
+	for _, c := range []struct {
+		prev   string
+		before bool
+	}{{"operational", false}, {"no_data", false}, {"degraded", false}, {"down", true}, {"", true}} {
+		bars := wkBars(mDec, int((mJan-mDec)/60), "operational")
+		for i := 0; i < 10; i++ {
+			bars[i].Status = "down"
+		}
+		pr := slo.PackageRollup{Package: "isp", UptimePct: 99, Bars: bars, PrevStatus: c.prev}
+		row, evs := buildRow(pr, Config{}, bucketMonth(bars, mDec, mJan, monthlyBlockMin), monthlyClosedOpenEnd)
+		if len(evs) != 1 || row.DownEvents != 1 {
+			t.Fatalf("prev %q: events %+v", c.prev, evs)
+		}
+		ev := evs[0]
+		if ev.BeganBefore != c.before || strings.HasPrefix(ev.Start, "before ") != c.before || strings.HasPrefix(ev.Duration, "at least ") != c.before {
+			t.Errorf("prev %q: start %q duration %q began-before %v, want %v", c.prev, ev.Start, ev.Duration, ev.BeganBefore, c.before)
+		}
+	}
+}

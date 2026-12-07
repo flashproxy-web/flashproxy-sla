@@ -246,12 +246,14 @@ func buildRow(pr slo.PackageRollup, cfg Config, blocks []weeklyBlock, openEnd st
 		}
 		ev := weeklyEvent{
 			Package: pr.Package, Name: row.Name, Severity: inc.Type, SeverityLabel: statusLabel[inc.Type],
-			Start:       time.Unix(inc.Start, 0).UTC().Format(weeklyTimeFmt),
-			End:         time.Unix(inc.End, 0).UTC().Format(weeklyTimeFmt),
-			Duration:    humanDur(inc.End - inc.Start),
-			Worst:       worstReading(pr.Bars, inc, cfg.SLO.DegradedThresholdFor(pr.Package)),
-			Ongoing:     inc.End == pr.Bars[len(pr.Bars)-1].T+60,
-			BeganBefore: inc.Start == pr.Bars[0].T,
+			Start:    time.Unix(inc.Start, 0).UTC().Format(weeklyTimeFmt),
+			End:      time.Unix(inc.End, 0).UTC().Format(weeklyTimeFmt),
+			Duration: humanDur(inc.End - inc.Start),
+			Worst:    worstReading(pr.Bars, inc, cfg.SLO.DegradedThresholdFor(pr.Package)),
+			Ongoing:  inc.End == pr.Bars[len(pr.Bars)-1].T+60,
+			// At the first bar: in progress before the window only when the minute
+			// before had the same status, or when that minute is unknown.
+			BeganBefore: inc.Start == pr.Bars[0].T && (pr.PrevStatus == "" || pr.PrevStatus == inc.Type),
 			start:       inc.Start,
 		}
 		if ev.Ongoing {
