@@ -135,8 +135,8 @@ func TestSuccessCacheHeaders(t *testing.T) {
 		{"/sla", "public, max-age=300"},
 		{"/datacenter", "no-cache"}, // no chips: revalidate
 		{"/weekly", "public, max-age=3600"},
-		{"/monthly", "public, max-age=3600"},
-		{"/monthly?month=previous", "public, max-age=3600"},
+		{"/monthly/2027-01", "public, max-age=3600"},
+		{"/monthly/2026-12", monthlyFrozen},
 		{"/incidents", "public, max-age=60, s-maxage=60"},
 		{"/llms.txt", ""},
 	} {
@@ -158,7 +158,7 @@ func TestErrorCacheHeadersRenderError(t *testing.T) {
 	}
 	s := chromeServer(t) // packageExists finds datacenter
 	s.tmpl, s.slaTmpl, s.pkgTmpl, s.weeklyTmpl, s.monthlyTmpl = bad(), bad(), bad(), bad(), bad()
-	for _, path := range []string{"/", "/sla", "/datacenter", "/weekly", "/monthly"} {
+	for _, path := range []string{"/", "/sla", "/datacenter", "/weekly", "/monthly/2027-01"} {
 		w := serve(s, path)
 		checkErrorHeaders(t, path, w, http.StatusBadGateway)
 		if strings.Contains(w.Body.String(), "partial") {

@@ -289,17 +289,27 @@ yet.** Its HTML responses come back `cf-cache-status: DYNAMIC` even though the o
   may be on, none on = all rows. Filtering is client-side on each row's `data-pkg`. `?package=` is read
   by the JS and used only if it matches a chip; the server ignores it. Chips are sorted down first, then
   degraded (by whether the package has such an incident in the listed window), then the rest, by name.
-- **`/monthly`** (`cmd/website/monthly.go`): one calendar month (UTC), the current one by default,
-  `?month=previous` for the one before (any other `month` value is a 404). Same rows, events and
-  template parts as `/weekly` (`buildPeriod`/`buildRow`), with 8-hour blocks aligned to 00/08/16 UTC
-  (84-93 per row); blocks of the current month not started yet are `Future` (outlined, "not yet"), never
-  no data. Minutes come from `slo.RollupPackagesRange` (same classification, DegradedForMin warm-up minutes
-  before the month cut, overview race rule only while the month is open), fetched one package group
-  (short + alt) at a time because a month is ~1M minute rows. Two background caches: current refreshed
-  every 5 min, previous hourly, both at once when the month changes (1-minute check). Stale (15 min /
-  3 h) = warning line + `no-store`; otherwise `public, max-age=3600`. The month switcher (labels from the
-  cached months) is hidden for now: commented out in `web/monthly.html.tmpl` (a template comment, so
-  nothing reaches the page); the code that fills it (`Months`) stays. `weekly.js` lays out any number of blocks per row.
+- **`/monthly/YYYY-MM`** (`cmd/website/monthly.go`): one calendar month (UTC) per URL, so a page never
+  changes meaning when the month turns. Months from `monthlyFirst` (2026-12) to the current one exist;
+  a malformed, earlier or future month (or `/monthly/`, a trailing slash, a deeper path) is a 404
+  `no-store`. `/monthly` (the header link) is a `302` to the current month and the unlinked
+  `?month=previous` to the one before (404 while that is before `monthlyFirst`; `?month=current` = no
+  month; other values 404); redirects are `no-cache`. Same rows, events and template parts as `/weekly`
+  (`buildPeriod`/`buildRow`), with 8-hour blocks aligned to 00/08/16 UTC (84-93 per row); blocks of the
+  current month not started yet are `Future` (outlined, "not yet"), never no data. Minutes come from
+  `slo.RollupPackagesRange` (same classification, DegradedForMin warm-up minutes before the month cut,
+  overview race rule only while the month is open), fetched one package group (short + alt) at a time
+  because a month is ~1M minute rows. One background cache per month (`monthCaches`), checked every
+  minute, newest first: the current month refreshed every 5 min; a closed month at once if its value was
+  fetched while it was open, then hourly until a value fetched `monthlySettle` (24 h) after its end, after
+  which it is final and never refetched. Stale = current older than 15 min, closed-not-final older than
+  3 h, or closed but fetched while open: warning line + `no-store`. Otherwise `public, max-age=3600`, final
+  months `public, max-age=86400`. A month not fetched yet (after a restart) answers 503 "warming up". The
+  sitemap lists every month page. The month switcher (previous, this, next month, those that have a
+  page) is hidden for now: commented out in `web/monthly.html.tmpl` (a template comment, so nothing
+  reaches the page); the code that fills it (`Months`) stays. `weekly.js` lays out any number of blocks
+  per row. Not bounded by the `probe_raw` 400-day TTL yet: a month older than that would be rebuilt from
+  partial data after a restart.
 
 ### Per-package configuration (`packages`)
 

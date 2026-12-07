@@ -151,7 +151,7 @@ password hashes) — see `deploy/clickhouse-deploy-prompt.md`.
 - **`/<package>`** — server-rendered detail page per product: the same product card as `/` (live, refreshed every 15 s; its name is not a link), a legend explaining the squares, bars, chips, split bar, degraded rule, "down" and the best-vantage star, then the chart, vantage chips and last-10-min scenarios. Unknown names (no probe rows in the last 7 days) return 404. An old key (`alt` of a product) redirects (302) to its short key.
 - **`/incidents`** — downtime and degradation history; client-side package filter chips.
 - **`/weekly`** — every product over the last 7 days in 2-hour blocks, with the 7-day uptime and the week's events.
-- **`/monthly`** — every product over one calendar month (UTC) in 8-hour blocks; the current month, or the previous one with `?month=previous`.
+- **`/monthly/YYYY-MM`** — every product over one calendar month (UTC) in 8-hour blocks, from December 2026; `/monthly` redirects to the current month.
 - **`/sla`** — server-rendered Service Level Agreement (crawlable; FAQ JSON-LD).
 - **`/api/overview`** — per-product, per-vantage status + 90-block uptime (blocks + DegradedForMin + 1 minutes fetched (96 by default), all classified, then the last 90 blocks kept per package), with the best vantage marked; each component carries `degraded_ms` (its effective Degraded threshold).
 - **`/api/series?package=&vantage=&minutes=`** — network-RTT and proxy-connect time series.

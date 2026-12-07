@@ -153,8 +153,8 @@ type server struct {
 	weekly     *weeklyCache
 	weeklyTmpl *template.Template
 
-	monthCur, monthPrev *weeklyCache // /monthly: current and previous calendar month
-	monthlyTmpl         *template.Template
+	months      *monthCaches // /monthly/YYYY-MM: one cache per month
+	monthlyTmpl *template.Template
 
 	readyMu sync.Mutex
 	readyAt time.Time
@@ -179,8 +179,7 @@ func main() {
 		weekly:     &weeklyCache{now: time.Now},
 		weeklyTmpl: parsePage(cfg.WebDir, "weekly.html.tmpl"),
 
-		monthCur:    &weeklyCache{now: time.Now},
-		monthPrev:   &weeklyCache{now: time.Now},
+		months:      newMonthCaches(time.Now),
 		monthlyTmpl: parsePage(cfg.WebDir, "monthly.html.tmpl"),
 	}
 	s.startWeekly(context.Background()) // no graceful shutdown: ends with the process
@@ -248,7 +247,8 @@ func (s *server) routes() *http.ServeMux {
 	mux.HandleFunc("/sla", s.handleSLA)
 	mux.HandleFunc("/incidents", s.handleIncidents)
 	mux.HandleFunc("/weekly", s.handleWeekly)
-	mux.HandleFunc("/monthly", s.handleMonthly)
+	mux.HandleFunc("/monthly", s.handleMonthlyRedirect)
+	mux.HandleFunc("/monthly/", s.handleMonthly)
 	mux.HandleFunc("/", s.handleRoot) // SSR for "/", three static files, /<package> detail pages
 	return mux
 }
@@ -1204,9 +1204,22 @@ func (s *server) handleSitemap(w http.ResponseWriter, r *http.Request) {
   <url><loc>%s/sla</loc><lastmod>%s</lastmod><changefreq>monthly</changefreq><priority>0.9</priority></url>
   <url><loc>%s/incidents</loc><lastmod>%s</lastmod><changefreq>hourly</changefreq><priority>0.7</priority></url>
   <url><loc>%s/weekly</loc><lastmod>%s</lastmod><changefreq>hourly</changefreq><priority>0.6</priority></url>
-  <url><loc>%s/monthly</loc><lastmod>%s</lastmod><changefreq>hourly</changefreq><priority>0.6</priority></url>
-</urlset>
-`, s.cfg.SiteURL, today, s.cfg.SiteURL, today, s.cfg.SiteURL, today, s.cfg.SiteURL, today, s.cfg.SiteURL, today)
+%s</urlset>
+`, s.cfg.SiteURL, today, s.cfg.SiteURL, today, s.cfg.SiteURL, today, s.cfg.SiteURL, today, s.monthlySitemap(today))
+}
+
+// monthlySitemap lists every /monthly/YYYY-MM page: the current month changes
+// hourly, a closed one rarely.
+func (s *server) monthlySitemap(today string) string {
+	var b strings.Builder
+	for i, m := range monthsAvailable(s.months.clock()) {
+		freq := "hourly"
+		if i > 0 {
+			freq = "yearly"
+		}
+		fmt.Fprintf(&b, "  <url><loc>%s%s</loc><lastmod>%s</lastmod><changefreq>%s</changefreq><priority>0.6</priority></url>\n", s.cfg.SiteURL, monthPath(m), today, freq)
+	}
+	return b.String()
 }
 
 func (s *server) handleLLMs(w http.ResponseWriter, r *http.Request) {

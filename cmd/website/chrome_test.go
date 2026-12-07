@@ -46,10 +46,22 @@ func chromeServer(t *testing.T) *server {
 		weekly:     &weeklyCache{now: func() time.Time { return fetched }, val: &weeklyData{FetchedAt: fetched}},
 
 		monthlyTmpl: parsePage(web, "monthly.html.tmpl"),
-		monthCur:    &weeklyCache{now: func() time.Time { return fetched }, val: &weeklyData{FetchedAt: fetched, MonthStart: monthStart(fetched).Unix()}},
-		monthPrev:   &weeklyCache{now: func() time.Time { return fetched }, val: &weeklyData{FetchedAt: fetched, MonthStart: monthStart(fetched).AddDate(0, -1, 0).Unix()}},
+		months:      chromeMonths(),
 	}
 }
+
+// chromeMonths holds January 2027 (open) and December 2026 (closed and settled),
+// both fetched at chromeMonthAt, the monthly pages' clock.
+func chromeMonths() *monthCaches {
+	now := func() time.Time { return chromeMonthAt }
+	c := newMonthCaches(now)
+	for _, m := range monthsAvailable(chromeMonthAt) {
+		c.ensure(m).val = &weeklyData{FetchedAt: chromeMonthAt, MonthStart: m.Unix()}
+	}
+	return c
+}
+
+var chromeMonthAt = time.Date(2027, 1, 13, 17, 17, 42, 0, time.UTC)
 
 var (
 	chromeTagRe     = regexp.MustCompile(`<[^>]*>`)
@@ -80,8 +92,8 @@ func TestPageChrome(t *testing.T) {
 		{"sla", "/sla", "FlashProxy SLA / Service Level Agreement [ Weekly ] [ Monthly ] [ Incidents ] 100% uptime SLA updated", ""},
 		{"incidents", "/incidents", "FlashProxy SLA [ Weekly ] [ Monthly ] [ Incidents ] 100% uptime SLA updated", "incidents"},
 		{"weekly", "/weekly", "FlashProxy SLA [ Weekly ] [ Monthly ] [ Incidents ] 100% uptime SLA updated", "weekly"},
-		{"monthly", "/monthly", "FlashProxy SLA [ Weekly ] [ Monthly ] [ Incidents ] 100% uptime SLA updated", "monthly"},
-		{"monthly-previous", "/monthly?month=previous", "FlashProxy SLA [ Weekly ] [ Monthly ] [ Incidents ] 100% uptime SLA updated", "monthly"},
+		{"monthly", "/monthly/2027-01", "FlashProxy SLA [ Weekly ] [ Monthly ] [ Incidents ] 100% uptime SLA updated", "monthly"},
+		{"monthly-closed", "/monthly/2026-12", "FlashProxy SLA [ Weekly ] [ Monthly ] [ Incidents ] 100% uptime SLA updated", "monthly"},
 	}
 	wantFooter := "synthetic probes · 100% Uptime SLA · every value on this page was recorded by this open-source app · source v" + version.Version()
 	var firstFooter string
