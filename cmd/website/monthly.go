@@ -265,6 +265,8 @@ type monthlyView struct {
 	WindowEnd string
 	Stale     bool
 	JSONLD    template.JS
+
+	DegradedForMin int // degradedForMin, for the intro text
 }
 
 // handleMonthlyRedirect serves /monthly: a 302 to the current month, or with
@@ -346,6 +348,8 @@ func (s *server) handleMonthly(w http.ResponseWriter, r *http.Request) {
 		AsOf:     d.FetchedAt.UTC().Format(weeklyTimeFmt),
 		Stale:    stale,
 		JSONLD:   template.JS(ld),
+
+		DegradedForMin: degradedForMin(s.cfg),
 	}
 	if d.WindowEnd != 0 {
 		v.WindowEnd = time.Unix(d.WindowEnd, 0).UTC().Format(weeklyTimeFmt)

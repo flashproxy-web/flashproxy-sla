@@ -228,6 +228,17 @@ const headTimeFmt = "2006-01-02 15:04 MST" // UTC times: "2026-11-13 17:17 UTC"
 
 func headTime(t time.Time) string { return t.UTC().Format(headTimeFmt) }
 
+// degradedForMin is the effective number of consecutive minutes above the
+// threshold that make a package degraded, as the pages describe it: the
+// configured slo.degraded_for_min, or 5 (slo's withDefaults value) when unset.
+// The SLA page and its FAQ data state 5 as contract text and do not use it.
+func degradedForMin(cfg Config) int {
+	if cfg.SLO.DegradedForMin <= 0 {
+		return 5
+	}
+	return cfg.SLO.DegradedForMin
+}
+
 // routes registers every route. An exact pattern wins over the "/" subtree, so a
 // package named like a route cannot take it over.
 func (s *server) routes() *http.ServeMux {
@@ -785,10 +796,7 @@ func (s *server) handlePackage(w http.ResponseWriter, r *http.Request, pkg strin
 		pageHead: pageHead{Crumb: s.cfg.DisplayName(pkg), UpdatedAt: headTime(time.Now())},
 		SiteURL:  s.cfg.SiteURL, Package: pkg, Name: s.cfg.DisplayName(pkg),
 		DegradedMs:     fmtMs(s.cfg.SLO.DegradedThresholdFor(pkg)),
-		DegradedForMin: s.cfg.SLO.DegradedForMin,
-	}
-	if d.DegradedForMin <= 0 {
-		d.DegradedForMin = 5 // slo's withDefaults value
+		DegradedForMin: degradedForMin(s.cfg),
 	}
 	// Vantage chips: names only, from the same rollup "/" renders. Best-effort: on
 	// error (or no recent data) the page renders without chips and charts all vantages.
@@ -901,6 +909,8 @@ type incidentsData struct {
 	Total      int
 	WindowDays int
 	JSONLD     template.JS
+
+	DegradedForMin int // degradedForMin, for the intro text
 }
 
 // pkgChip is one filter chip: raw key for data-pkg, display name for the label.
@@ -966,10 +976,11 @@ const incidentsCacheControl = "public, max-age=60, s-maxage=60"
 // error only when the incident query fails; chips and statements are best-effort.
 func (s *server) buildIncidents(r *http.Request) (incidentsData, error) {
 	d := incidentsData{
-		pageHead:   pageHead{Active: "incidents", UpdatedAt: headTime(time.Now())},
-		SiteURL:    s.cfg.SiteURL,
-		WindowDays: incidentsWindowMin / (24 * 60),
-		JSONLD:     template.JS(incidentsJSONLD),
+		pageHead:       pageHead{Active: "incidents", UpdatedAt: headTime(time.Now())},
+		SiteURL:        s.cfg.SiteURL,
+		WindowDays:     incidentsWindowMin / (24 * 60),
+		DegradedForMin: degradedForMin(s.cfg),
+		JSONLD:         template.JS(incidentsJSONLD),
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), incidentsQueryTimeout)
 	incs, err := slo.FetchIncidentsAlts(ctx, s.ch, s.cfg.ClickHouse.DB, incidentsWindowMin, s.cfg.SLO, s.cfg.Packages)

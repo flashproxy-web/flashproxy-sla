@@ -28,7 +28,7 @@
     */}}
 
     <section class="intro">
-      <p>Every product in {{.Title}} (UTC){{if not .Closed}} so far{{end}}, one block per 8 hours. A product is <strong>Down</strong> only when every vantage point fails the same minute, and <strong>Degraded</strong> when its best-vantage average response time stays above the product's threshold for five consecutive minutes.</p>
+      <p>Every product in {{.Title}} (UTC){{if not .Closed}} so far{{end}}, one block per 8 hours. A product is <strong>Down</strong> only when every vantage point fails the same minute, and <strong>Degraded</strong> when its best-vantage average response time stays above the product's threshold for {{.DegradedForMin}} consecutive minutes.</p>
       <p>Data as of {{.AsOf}}{{if .WindowEnd}} (window ends {{.WindowEnd}}){{end}}.{{if .Stale}} <strong>Refresh is failing; showing the last good data.</strong>{{end}}{{if .OverallHasData}} All products: {{.Overall}} (pooled by minute, not an SLA figure).{{end}}</p>
     </section>
 

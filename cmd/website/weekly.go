@@ -432,6 +432,8 @@ type weeklyView struct {
 	WindowEnd string // "" when no package has a bar (the template then omits it)
 	Stale     bool   // refresh has been failing for longer than weeklyStaleAfter
 	JSONLD    template.JS
+
+	DegradedForMin int // degradedForMin, for the intro text
 }
 
 // handleWeekly serves the cached value. It never queries.
@@ -448,6 +450,8 @@ func (s *server) handleWeekly(w http.ResponseWriter, r *http.Request) {
 		AsOf:     d.FetchedAt.UTC().Format(weeklyTimeFmt),
 		Stale:    s.weekly.clock().Sub(d.FetchedAt) > weeklyStaleAfter,
 		JSONLD:   template.JS(weeklyJSONLD),
+
+		DegradedForMin: degradedForMin(s.cfg),
 	}
 	if d.WindowEnd != 0 { // zero = no rollup rows or no bars: no window to name
 		v.WindowEnd = time.Unix(d.WindowEnd, 0).UTC().Format(weeklyTimeFmt)

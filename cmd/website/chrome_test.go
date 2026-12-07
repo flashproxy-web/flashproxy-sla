@@ -245,3 +245,21 @@ func TestMetaVersion(t *testing.T) {
 		t.Errorf("revision = %v, want a string", m["revision"])
 	}
 }
+
+// The weekly, monthly and incidents intros state the configured degraded run
+// length (5 when unset), like the package page.
+func TestDegradedForMinText(t *testing.T) {
+	for _, c := range []struct {
+		cfg  int
+		want string
+	}{{0, "for 5 consecutive minutes"}, {3, "for 3 consecutive minutes"}} {
+		s := chromeServer(t)
+		s.cfg.SLO.DegradedForMin = c.cfg
+		for _, path := range []string{"/weekly", "/monthly/2027-01", "/incidents", "/datacenter"} {
+			w := wkGet(s, path)
+			if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), c.want) {
+				t.Errorf("degraded_for_min %d: %s (%d) lacks %q", c.cfg, path, w.Code, c.want)
+			}
+		}
+	}
+}
