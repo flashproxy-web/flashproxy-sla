@@ -11,6 +11,12 @@ CREATE DATABASE IF NOT EXISTS sla;
 -- Raw probe results: one row per probe attempt, the system of record. 400d TTL so
 -- a full year of monthly SLA accounting can always be reproduced from raw data.
 --
+-- Partitioned by calendar month (UTC), like events and probe_1m: a month can be
+-- frozen/backed up or dropped as a whole (ALTER TABLE ... FREEZE/DROP PARTITION
+-- 202611) instead of rewriting the table with a DELETE mutation. Dropping a month
+-- still leaves its ledger entries without rows, which cmd/verify reports, so do it
+-- only together with a ledger decision.
+--
 -- stream + seq tie each row to the append-only integrity ledger (see sla.ledger):
 -- a worker assigns its rows a per-vantage `stream` (= its vantage id) and a
 -- monotonic batch `seq`, and publishes one ledger entry per (stream, seq) whose
@@ -36,6 +42,7 @@ CREATE TABLE IF NOT EXISTS sla.probe_raw
     seq             UInt64 DEFAULT 0
 )
 ENGINE = MergeTree
+PARTITION BY toYYYYMM(ts)
 -- vantage is in the sort key so per-vantage queries (the public chart path) prune
 -- by it instead of scanning every vantage in the (package, scenario, ts) range.
 ORDER BY (package, scenario, vantage, ts)
@@ -47,6 +54,7 @@ SETTINGS non_replicated_deduplication_window = 1000;
 
 -- Self-recorded markers: deploys, maintenance windows, status changes. Also chained
 -- into the integrity ledger under stream='events'. 400d TTL (was unbounded).
+-- Partitioned by calendar month (UTC), see probe_raw.
 CREATE TABLE IF NOT EXISTS sla.events
 (
     ts      DateTime('UTC') DEFAULT now(),
@@ -57,6 +65,7 @@ CREATE TABLE IF NOT EXISTS sla.events
     seq     UInt64 DEFAULT 0
 )
 ENGINE = MergeTree
+PARTITION BY toYYYYMM(ts)
 ORDER BY ts
 TTL ts + INTERVAL 400 DAY
 SETTINGS non_replicated_deduplication_window = 1000;
@@ -104,6 +113,8 @@ TTL period_start + INTERVAL 400 DAY;
 -- signed head. The ledger is tiny, so it carries NO TTL: chain/seal integrity stays
 -- verifiable indefinitely even after the underlying raw rows expire at 400 days
 -- (after which the batch CONTENT can no longer be re-derived, but the chain can).
+-- Deliberately NOT partitioned (nor ledger_checkpoints): entries are never dropped,
+-- and dropping a month of them would break every later prev_hash link.
 CREATE TABLE IF NOT EXISTS sla.ledger
 (
     stream      LowCardinality(String),
@@ -143,6 +154,7 @@ ORDER BY (stream, seq);
 -- Optional 1-minute rollup (query optimization + durable history). Phase 1 queries
 -- hit probe_raw directly — synthetic volume is tiny — but this is here for when
 -- history grows. TTL is longer than probe_raw so a downsampled record outlives raw.
+-- Partitioned by calendar month (UTC) of the bucket, see probe_raw.
 CREATE TABLE IF NOT EXISTS sla.probe_1m
 (
     bucket              DateTime('UTC'),
@@ -161,6 +173,7 @@ CREATE TABLE IF NOT EXISTS sla.probe_1m
     throughput_avg_st   AggregateFunction(avg, Float32)
 )
 ENGINE = AggregatingMergeTree
+PARTITION BY toYYYYMM(bucket)
 ORDER BY (package, scenario, vantage, bucket)
 TTL bucket + INTERVAL 400 DAY;
 

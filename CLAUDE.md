@@ -289,8 +289,8 @@ yet.** Its HTML responses come back `cf-cache-status: DYNAMIC` even though the o
   may be on, none on = all rows. Filtering is client-side on each row's `data-pkg`. `?package=` is read
   by the JS and used only if it matches a chip; the server ignores it. Chips are sorted down first, then
   degraded (by whether the package has such an incident in the listed window), then the rest, by name.
-- **`/monthly/YYYY-MM`** (`cmd/website/monthly.go`): the current calendar month (UTC). The database keeps
-  only the current month (older months are archived), so only the current month has a page. The URL
+- **`/monthly/YYYY-MM`** (`cmd/website/monthly.go`): the current calendar month (UTC). Only the current
+  month has a page (the database keeps 400 days, partitioned by month; past months are not served yet). The URL
   names the month, so a page never changes meaning when the month turns: afterwards the old month's
   URL is a 404 and `/monthly` (the header link; a `302`, `no-cache`, query ignored, so old
   `?month=previous` links land on the current month) points at the new one. Any other month,

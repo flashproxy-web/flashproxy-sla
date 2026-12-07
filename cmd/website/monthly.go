@@ -1,8 +1,8 @@
 package main
 
-// /monthly/YYYY-MM: the current calendar month (UTC) of every package. The
-// database keeps only the current month (older months are archived), so only
-// the current month has a page; the URL still names the month, so a page cannot
+// /monthly/YYYY-MM: the current calendar month (UTC) of every package. Only
+// the current month has a page (the database keeps 400 days, but past months are
+// not served yet); the URL still names the month, so a page cannot
 // change meaning when the month turns: after the turn the old month's URL is a
 // 404 and /monthly (the header link, a redirect) points at the new one. The same
 // rows, blocks and events as /weekly (buildPeriod), with blocks of 8 hours
