@@ -412,6 +412,18 @@ and website users read statements with no grant change.
   builds). The ledger crypto is stdlib (`crypto/ed25519`,
   `crypto/sha256`) precisely to preserve this.
 
+## Versioning
+
+- The release version is `VERSION` at the repo root (semver; `internal/version` tests its format).
+  It is embedded by the root package (`version.go`, `//go:embed`, because embed cannot reach a parent
+  directory) and read through `internal/version` (`Version`, `Revision` from Go's build info, `String`,
+  `Flag`/`Exit` for `-version`). Every binary has `-version` and logs `version.String` at startup; the
+  website adds `version`/`revision` to `/api/meta` and a `v<VERSION>` footer link to the GitHub release
+  (template func `version`, registered in `parsePage`: parse page templates with `parsePage`, a bare
+  `template.ParseFiles` fails on the footer).
+- Releases are tagged and published on GitHub by the owner, by hand: bump `VERSION` in a PR, merge,
+  tag the merge commit `v<VERSION>`. Do not create tags or releases unasked.
+
 ## Deploy
 
 - **Current deployment: everything runs on the ClickHouse box from `/opt/flashproxy/sla`**,

@@ -7,13 +7,19 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
+	"flag"
 	"fmt"
 	"os"
 
 	"github.com/flashproxy/flashproxy-status/internal/ledger"
+	"github.com/flashproxy/flashproxy-status/internal/version"
 )
 
 func main() {
+	showVersion := version.Flag()
+	flag.Parse()
+	version.Exit("keygen", *showVersion)
+
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "generate:", err)

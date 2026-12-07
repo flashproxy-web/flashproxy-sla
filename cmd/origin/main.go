@@ -12,12 +12,16 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/flashproxy/flashproxy-status/internal/version"
 )
 
 func main() {
 	addr := flag.String("addr", ":8080", "listen address (use :PORT for dual-stack v4+v6)")
 	maxBytes := flag.Int("max-bytes", 5<<20, "hard cap on /bytes/{n} response size; larger requests are served this many bytes")
+	showVersion := version.Flag()
 	flag.Parse()
+	version.Exit("origin", *showVersion)
 	if *maxBytes < 1 {
 		log.Fatalf("origin: -max-bytes must be >= 1, got %d", *maxBytes)
 	}
@@ -57,7 +61,7 @@ func main() {
 
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "ok") })
 
-	log.Printf("origin listening on %s (max-bytes %d)", *addr, *maxBytes)
+	log.Printf("%s listening on %s (max-bytes %d)", version.String("origin"), *addr, *maxBytes)
 	srv := &http.Server{Addr: *addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	log.Fatal(srv.ListenAndServe())
 }

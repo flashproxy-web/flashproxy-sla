@@ -28,6 +28,7 @@ import (
 
 	"github.com/flashproxy/flashproxy-status/internal/chstore"
 	"github.com/flashproxy/flashproxy-status/internal/slo"
+	"github.com/flashproxy/flashproxy-status/internal/version"
 )
 
 type chConn struct {
@@ -162,7 +163,9 @@ type server struct {
 
 func main() {
 	cfgPath := flag.String("config", "config/website.json", "config path")
+	showVersion := version.Flag()
 	flag.Parse()
+	version.Exit("website", *showVersion)
 
 	cfg := loadConfig(*cfgPath)
 	s := &server{
@@ -195,17 +198,23 @@ func main() {
 	}
 
 	if cfg.TLSCertFile != "" && cfg.TLSKeyFile != "" {
-		log.Printf("website (read-only, TLS) listening on %s as ch-user=%q", cfg.Listen, cfg.ClickHouse.User)
+		log.Printf("%s (read-only, TLS) listening on %s as ch-user=%q", version.String("website"), cfg.Listen, cfg.ClickHouse.User)
 		log.Fatal(srv.ListenAndServeTLS(cfg.TLSCertFile, cfg.TLSKeyFile))
 	}
-	log.Printf("website (read-only) listening on %s as ch-user=%q", cfg.Listen, cfg.ClickHouse.User)
+	log.Printf("%s (read-only) listening on %s as ch-user=%q", version.String("website"), cfg.Listen, cfg.ClickHouse.User)
 	log.Fatal(srv.ListenAndServe())
 }
 
 // parsePage parses one page template together with the shared header and footer
 // (partials.html.tmpl). The page file comes first, so Execute renders the page.
 func parsePage(webDir, page string) *template.Template {
-	return template.Must(template.ParseFiles(filepath.Join(webDir, page), filepath.Join(webDir, "partials.html.tmpl")))
+	return template.Must(template.New(page).Funcs(pageFuncs).ParseFiles(filepath.Join(webDir, page), filepath.Join(webDir, "partials.html.tmpl")))
+}
+
+// pageFuncs are the functions every page template may call. version is the
+// release version the footer shows (internal/version).
+var pageFuncs = template.FuncMap{
+	"version": version.Version,
 }
 
 // pageHead is what the shared header needs from a page. Every page data struct
@@ -592,6 +601,8 @@ func (s *server) handleMeta(w http.ResponseWriter, r *http.Request) {
 	pub := s.cfg.SLO
 	pub.PackageDegradedMs = nil // published per package in "packages" below
 	writeJSON(w, map[string]any{
+		"version":           version.Version(),  // release version (VERSION; tag v<version>)
+		"revision":          version.Revision(), // git commit of the build, "" when unknown
 		"public_clickhouse": s.cfg.PublicClickHouse,
 		"slo":               pub,
 		"packages":          pkgs,

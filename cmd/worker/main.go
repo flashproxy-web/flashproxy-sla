@@ -32,6 +32,7 @@ import (
 	"github.com/flashproxy/flashproxy-status/internal/model"
 	"github.com/flashproxy/flashproxy-status/internal/probe"
 	"github.com/flashproxy/flashproxy-status/internal/slo"
+	"github.com/flashproxy/flashproxy-status/internal/version"
 )
 
 type Target struct {
@@ -117,11 +118,13 @@ func defInt(v, d int) int {
 
 func main() {
 	cfgPath := flag.String("config", "config/worker.json", "config path")
+	showVersion := version.Flag()
 	flag.Parse()
+	version.Exit("worker", *showVersion)
 
 	cfg := loadConfig(*cfgPath)
 	ch := chstore.New(cfg.ClickHouse.URL, cfg.ClickHouse.DB, cfg.ClickHouse.User, cfg.ClickHouse.Password)
-	log.Printf("worker vantage=%q targets=%d ch-user=%q monitor=%v", cfg.Vantage, len(cfg.Targets), cfg.ClickHouse.User, cfg.Monitor)
+	log.Printf("%s vantage=%q targets=%d ch-user=%q monitor=%v", version.String("worker"), cfg.Vantage, len(cfg.Targets), cfg.ClickHouse.User, cfg.Monitor)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

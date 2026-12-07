@@ -150,12 +150,14 @@ password hashes) — see `deploy/clickhouse-deploy-prompt.md`.
 - **`/`** — server-rendered status page (crawlable; Organization + WebSite + FAQ JSON-LD). One card per product: display name (links to `/<package>`), vantage chips, status pill at the right; the footer reads "marked degraded above N ms". The card shows 90 one-minute blocks (the overview fetches blocks + DegradedForMin + 1 minutes (96 by default), classifies them all, then keeps the last 90 blocks; the newest block is dropped too if its minute has no data yet (a race); every other empty minute is shown as no data, never hidden); the blocks are never stretched: their width and gap are whole device pixels chosen from the card width, and the row is centred. By default the bars are the package bars and the chips are dimmed; clicking a chip shows that vantage's bars (each bar split: package above, vantage below), clicking it again clears the filter.
 - **`/<package>`** — server-rendered detail page per product: the same product card as `/` (live, refreshed every 15 s; its name is not a link), a legend explaining the squares, bars, chips, split bar, degraded rule, "down" and the best-vantage star, then the chart, vantage chips and last-10-min scenarios. Unknown names (no probe rows in the last 7 days) return 404. An old key (`alt` of a product) redirects (302) to its short key.
 - **`/incidents`** — downtime and degradation history; client-side package filter chips.
+- **`/weekly`** — every product over the last 7 days in 2-hour blocks, with the 7-day uptime and the week's events.
+- **`/monthly`** — every product over one calendar month (UTC) in 8-hour blocks; the current month, or the previous one with `?month=previous`.
 - **`/sla`** — server-rendered Service Level Agreement (crawlable; FAQ JSON-LD).
 - **`/api/overview`** — per-product, per-vantage status + 90-block uptime (blocks + DegradedForMin + 1 minutes fetched (96 by default), all classified, then the last 90 blocks kept per package), with the best vantage marked; each component carries `degraded_ms` (its effective Degraded threshold).
 - **`/api/series?package=&vantage=&minutes=`** — network-RTT and proxy-connect time series.
 - **`/api/scenarios?package=&vantage=`** — per-scenario stats (proxy vs `_direct`).
 - **`/api/ledger`** — integrity-ledger chain heads + recent signed checkpoints + verify command.
-- **`/api/status`**, **`/api/meta`** (public CH key, SLO thresholds, ledger public key + hashing spec), **`/api/events`**, **`/healthz`** (readiness — checks ClickHouse), **`/livez`** (liveness).
+- **`/api/status`**, **`/api/meta`** (release `version` and build `revision`, public CH key, SLO thresholds, ledger public key + hashing spec), **`/api/events`**, **`/healthz`** (readiness — checks ClickHouse), **`/livez`** (liveness).
 - **`/robots.txt`**, **`/sitemap.xml`**, **`/llms.txt`** — SEO + GEO (AI answer engines welcomed).
 
 ## Quick start
@@ -203,6 +205,22 @@ allowed); a worker config with a `packages` key refuses to start:
 - **`deploy/clickhouse-deploy-prompt.md`** — runbook to bring up a self-hosted
   ClickHouse on a bare-metal host: loopback bind + kernel-reserved ports, the three
   roles, exposed only via a Cloudflare tunnel (`ch.flashproxy.com`).
+
+## Versioning and releases
+
+The release version is the [`VERSION`](VERSION) file ([semantic versioning](https://semver.org),
+`MAJOR.MINOR.PATCH`). It is embedded in every binary at build time, so `make`, a plain
+`go build` and the Docker image all carry it. Every binary prints it with `-version`
+(`website 1.0.0 (abc123def456)`; the git commit is shown when Go could stamp it) and logs it
+at startup; the website also publishes it in `/api/meta` (`version`, `revision`) and links
+it in the page footer to its GitHub release.
+
+To release:
+
+1. In a pull request, set `VERSION` to the new version (a test checks its format) and merge it.
+2. Tag the merge commit `v<VERSION>` (for example `v1.0.0`) and publish a GitHub release from
+   the tag. The footer links to `releases/tag/v<VERSION>`, so publish the release before
+   deploying the build that carries the new number.
 
 ## Transparency & the SLA
 
