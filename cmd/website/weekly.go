@@ -52,6 +52,8 @@ type blockEvent struct {
 type weeklyBlock struct {
 	Start, End            int64 // unix; End is exclusive (last minute + 60)
 	Op, Deg, Down, NoData int
+	Size                  int  // minutes in a full block; 0 = weeklyBlockMin
+	Future                bool // calendar block not started yet: no minutes, not "no data"
 	Label                 string
 	Title                 string // tooltip
 	Events                []blockEvent
@@ -78,6 +80,7 @@ type weeklyEvent struct {
 // weeklyData is what the cache holds. It is never changed after it is published.
 type weeklyData struct {
 	FetchedAt              time.Time // time of the last successful refresh ("data as of")
+	MonthStart             int64     // /monthly: unix start of the month shown; 0 on /weekly
 	WindowStart, WindowEnd int64
 	Overall                string // uptime pooled by minute over all packages with data
 	OverallHasData         bool
@@ -119,28 +122,41 @@ func bucketBars(bars []slo.Bar, size int) []weeklyBlock {
 	for k := range out {
 		hi := len(bars) - size*(n-1-k)
 		lo := max(hi-size, 0)
-		b := weeklyBlock{Start: bars[lo].T, End: bars[hi-1].T + 60}
-		for _, m := range bars[lo:hi] {
-			switch m.Status {
-			case "down":
-				b.Down++
-			case "degraded":
-				b.Deg++
-			case "no_data":
-				b.NoData++
-			default:
-				b.Op++
-			}
-		}
-		b.Label = blockLabel(b.Down, b.Deg, b.NoData)
+		b := weeklyBlock{Start: bars[lo].T, End: bars[hi-1].T + 60, Size: size}
+		countBars(&b, bars[lo:hi])
 		out[k] = b
 	}
 	return out
 }
 
+// countBars adds the minutes of bars to b and sets its label.
+func countBars(b *weeklyBlock, bars []slo.Bar) {
+	for _, m := range bars {
+		switch m.Status {
+		case "down":
+			b.Down++
+		case "degraded":
+			b.Deg++
+		case "no_data":
+			b.NoData++
+		default:
+			b.Op++
+		}
+	}
+	b.Label = blockLabel(b.Down, b.Deg, b.NoData)
+}
+
 // blockTitle is the tooltip, for example
 // "2026-11-12 14:05-16:05 UTC: partial data - 112 ok, 3 degraded, 5 no data; events: degraded 3 min".
 func blockTitle(b weeklyBlock) string {
+	size := b.Size
+	if size == 0 {
+		size = weeklyBlockMin
+	}
+	span := fmt.Sprintf("%s-%s UTC", time.Unix(b.Start, 0).UTC().Format("2006-01-02 15:04"), time.Unix(b.End, 0).UTC().Format("15:04"))
+	if b.Future {
+		return span + ": not yet"
+	}
 	var parts []string
 	add := func(n int, what string) {
 		if n > 0 {
@@ -155,10 +171,9 @@ func blockTitle(b weeklyBlock) string {
 	if total == b.NoData {
 		parts = []string{fmt.Sprintf("0 of %d minutes with data", total)}
 	}
-	s := fmt.Sprintf("%s-%s UTC: %s - %s", time.Unix(b.Start, 0).UTC().Format("2006-01-02 15:04"),
-		time.Unix(b.End, 0).UTC().Format("15:04"), b.Label, strings.Join(parts, ", "))
-	if total < weeklyBlockMin {
-		s += fmt.Sprintf(" (%d of %d minutes)", total, weeklyBlockMin)
+	s := fmt.Sprintf("%s: %s - %s", span, b.Label, strings.Join(parts, ", "))
+	if total < size {
+		s += fmt.Sprintf(" (%d of %d minutes)", total, size)
 	}
 	const shown = 3
 	for i, e := range b.Events {
@@ -191,13 +206,20 @@ func worstReading(bars []slo.Bar, inc slo.Incident, thresholdMs float64) string 
 	return fmt.Sprintf("peak %s ms (limit %s)", fmtMs(peak), fmtMs(thresholdMs))
 }
 
-// buildWeeklyRow turns one package rollup into its row and its events. Incidents
-// come from the same bars as the blocks (slo.IncidentsFromBars).
+// buildWeeklyRow turns one package rollup into its row and its events.
 func buildWeeklyRow(pr slo.PackageRollup, cfg Config) (weeklyRow, []weeklyEvent) {
+	return buildRow(pr, cfg, bucketBars(pr.Bars, weeklyBlockMin), "ongoing at data end")
+}
+
+// buildRow turns one package rollup and its blocks (made from pr.Bars) into its
+// row and its events. Incidents come from the same bars as the blocks
+// (slo.IncidentsFromBars). openEnd is the End text of an incident that reaches the
+// newest bar.
+func buildRow(pr slo.PackageRollup, cfg Config, blocks []weeklyBlock, openEnd string) (weeklyRow, []weeklyEvent) {
 	row := weeklyRow{
 		Package: pr.Package, Name: cfg.DisplayName(pr.Package),
 		UptimePct: pr.UptimePct, Uptime: "no data",
-		Blocks: bucketBars(pr.Bars, weeklyBlockMin),
+		Blocks: blocks,
 	}
 	for _, b := range row.Blocks {
 		row.OpMin += b.Op
@@ -233,7 +255,7 @@ func buildWeeklyRow(pr slo.PackageRollup, cfg Config) (weeklyRow, []weeklyEvent)
 			start:       inc.Start,
 		}
 		if ev.Ongoing {
-			ev.End = "ongoing at data end"
+			ev.End = openEnd
 		}
 		if ev.BeganBefore {
 			ev.Start = "before " + ev.Start
@@ -265,10 +287,16 @@ func overallUptime(rows []weeklyRow) (string, bool) {
 // buildWeekly collapses the rollups to what the page shows: per-block counts and
 // events, the newest events and the pooled uptime. It is pure.
 func buildWeekly(prs []slo.PackageRollup, cfg Config) *weeklyData {
+	return buildPeriod(prs, cfg, buildWeeklyRow, weeklyMaxEvents)
+}
+
+// buildPeriod is buildWeekly with the row builder and the number of events listed
+// as parameters (the monthly page uses it too).
+func buildPeriod(prs []slo.PackageRollup, cfg Config, rowOf func(slo.PackageRollup, Config) (weeklyRow, []weeklyEvent), maxEvents int) *weeklyData {
 	d := &weeklyData{Rows: make([]weeklyRow, 0, len(prs))}
 	var events []weeklyEvent
 	for _, pr := range prs {
-		row, evs := buildWeeklyRow(pr, cfg)
+		row, evs := rowOf(pr, cfg)
 		d.Rows = append(d.Rows, row)
 		events = append(events, evs...)
 		if n := len(pr.Bars); n > 0 {
@@ -286,7 +314,7 @@ func buildWeekly(prs []slo.PackageRollup, cfg Config) *weeklyData {
 		return events[i].Package < events[j].Package
 	})
 	d.EventsTotal = len(events)
-	d.Events = events[:min(len(events), weeklyMaxEvents)]
+	d.Events = events[:min(len(events), maxEvents)]
 	return d
 }
 

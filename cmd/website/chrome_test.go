@@ -42,6 +42,10 @@ func chromeServer(t *testing.T) *server {
 		pkgTmpl:    parsePage(web, "package.html.tmpl"),
 		weeklyTmpl: parsePage(web, "weekly.html.tmpl"),
 		weekly:     &weeklyCache{now: func() time.Time { return fetched }, val: &weeklyData{FetchedAt: fetched}},
+
+		monthlyTmpl: parsePage(web, "monthly.html.tmpl"),
+		monthCur:    &weeklyCache{now: func() time.Time { return fetched }, val: &weeklyData{FetchedAt: fetched, MonthStart: monthStart(fetched).Unix()}},
+		monthPrev:   &weeklyCache{now: func() time.Time { return fetched }, val: &weeklyData{FetchedAt: fetched, MonthStart: monthStart(fetched).AddDate(0, -1, 0).Unix()}},
 	}
 }
 
@@ -69,11 +73,13 @@ func TestPageChrome(t *testing.T) {
 		header     string // visible header text, minus the time
 		active     string // bracket link shown bold, "" for none
 	}{
-		{"main", "/", "FlashProxy SLA [ Weekly ] [ Incidents ] 100% uptime SLA updated", ""},
-		{"package", "/datacenter", "FlashProxy SLA / Datacenter [ Weekly ] [ Incidents ] 100% uptime SLA updated", ""},
-		{"sla", "/sla", "FlashProxy SLA / Service Level Agreement [ Weekly ] [ Incidents ] 100% uptime SLA updated", ""},
-		{"incidents", "/incidents", "FlashProxy SLA [ Weekly ] [ Incidents ] 100% uptime SLA updated", "incidents"},
-		{"weekly", "/weekly", "FlashProxy SLA [ Weekly ] [ Incidents ] 100% uptime SLA updated", "weekly"},
+		{"main", "/", "FlashProxy SLA [ Weekly ] [ Monthly ] [ Incidents ] 100% uptime SLA updated", ""},
+		{"package", "/datacenter", "FlashProxy SLA / Datacenter [ Weekly ] [ Monthly ] [ Incidents ] 100% uptime SLA updated", ""},
+		{"sla", "/sla", "FlashProxy SLA / Service Level Agreement [ Weekly ] [ Monthly ] [ Incidents ] 100% uptime SLA updated", ""},
+		{"incidents", "/incidents", "FlashProxy SLA [ Weekly ] [ Monthly ] [ Incidents ] 100% uptime SLA updated", "incidents"},
+		{"weekly", "/weekly", "FlashProxy SLA [ Weekly ] [ Monthly ] [ Incidents ] 100% uptime SLA updated", "weekly"},
+		{"monthly", "/monthly", "FlashProxy SLA [ Weekly ] [ Monthly ] [ Incidents ] 100% uptime SLA updated", "monthly"},
+		{"monthly-previous", "/monthly?month=previous", "FlashProxy SLA [ Weekly ] [ Monthly ] [ Incidents ] 100% uptime SLA updated", "monthly"},
 	}
 	const wantFooter = "synthetic probes · 100% Uptime SLA · every value on this page was recorded by this open-source app · source"
 	var firstFooter string
@@ -135,7 +141,7 @@ func TestPageChrome(t *testing.T) {
 				t.Errorf("header lacks the bold /sla link: %s", header)
 			}
 			// Bracket links: only the active page's is bold.
-			for _, l := range []struct{ key, label string }{{"weekly", "[ Weekly ]"}, {"incidents", "[ Incidents ]"}} {
+			for _, l := range []struct{ key, label string }{{"weekly", "[ Weekly ]"}, {"monthly", "[ Monthly ]"}, {"incidents", "[ Incidents ]"}} {
 				plain := `<a href="/` + l.key + `" class="plain">` + l.label + `</a>`
 				bold := `<a href="/` + l.key + `" class="plain bold" aria-current="page">` + l.label + `</a>`
 				want, not := plain, bold
@@ -174,7 +180,7 @@ func TestPageChrome(t *testing.T) {
 // No page keeps its own header or footer markup: each calls the shared
 // definitions once.
 func TestPagesUsePartials(t *testing.T) {
-	for _, f := range []string{"index", "package", "sla", "incidents", "weekly"} {
+	for _, f := range []string{"index", "package", "sla", "incidents", "weekly", "monthly"} {
 		b, err := os.ReadFile("../../web/" + f + ".html.tmpl")
 		if err != nil {
 			t.Fatal(err)

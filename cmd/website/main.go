@@ -152,6 +152,9 @@ type server struct {
 	weekly     *weeklyCache
 	weeklyTmpl *template.Template
 
+	monthCur, monthPrev *weeklyCache // /monthly: current and previous calendar month
+	monthlyTmpl         *template.Template
+
 	readyMu sync.Mutex
 	readyAt time.Time
 	readyOK bool
@@ -172,8 +175,13 @@ func main() {
 
 		weekly:     &weeklyCache{now: time.Now},
 		weeklyTmpl: parsePage(cfg.WebDir, "weekly.html.tmpl"),
+
+		monthCur:    &weeklyCache{now: time.Now},
+		monthPrev:   &weeklyCache{now: time.Now},
+		monthlyTmpl: parsePage(cfg.WebDir, "monthly.html.tmpl"),
 	}
 	s.startWeekly(context.Background()) // no graceful shutdown: ends with the process
+	s.startMonthly(context.Background())
 
 	srv := &http.Server{
 		Addr:              cfg.Listen,
@@ -204,7 +212,7 @@ func parsePage(webDir, page string) *template.Template {
 // embeds it.
 type pageHead struct {
 	Crumb     string // page name shown after "FlashProxy SLA / "; "" for none
-	Active    string // "weekly" | "incidents": the bracket link shown bold; "" for none
+	Active    string // "weekly" | "monthly" | "incidents": the bracket link shown bold; "" for none
 	UpdatedAt string // time of the data on the page, headTimeFmt in UTC
 }
 
@@ -231,6 +239,7 @@ func (s *server) routes() *http.ServeMux {
 	mux.HandleFunc("/sla", s.handleSLA)
 	mux.HandleFunc("/incidents", s.handleIncidents)
 	mux.HandleFunc("/weekly", s.handleWeekly)
+	mux.HandleFunc("/monthly", s.handleMonthly)
 	mux.HandleFunc("/", s.handleRoot) // SSR for "/", three static files, /<package> detail pages
 	return mux
 }
@@ -1184,8 +1193,9 @@ func (s *server) handleSitemap(w http.ResponseWriter, r *http.Request) {
   <url><loc>%s/sla</loc><lastmod>%s</lastmod><changefreq>monthly</changefreq><priority>0.9</priority></url>
   <url><loc>%s/incidents</loc><lastmod>%s</lastmod><changefreq>hourly</changefreq><priority>0.7</priority></url>
   <url><loc>%s/weekly</loc><lastmod>%s</lastmod><changefreq>hourly</changefreq><priority>0.6</priority></url>
+  <url><loc>%s/monthly</loc><lastmod>%s</lastmod><changefreq>hourly</changefreq><priority>0.6</priority></url>
 </urlset>
-`, s.cfg.SiteURL, today, s.cfg.SiteURL, today, s.cfg.SiteURL, today, s.cfg.SiteURL, today)
+`, s.cfg.SiteURL, today, s.cfg.SiteURL, today, s.cfg.SiteURL, today, s.cfg.SiteURL, today, s.cfg.SiteURL, today)
 }
 
 func (s *server) handleLLMs(w http.ResponseWriter, r *http.Request) {

@@ -289,6 +289,16 @@ yet.** Its HTML responses come back `cf-cache-status: DYNAMIC` even though the o
   may be on, none on = all rows. Filtering is client-side on each row's `data-pkg`. `?package=` is read
   by the JS and used only if it matches a chip; the server ignores it. Chips are sorted down first, then
   degraded (by whether the package has such an incident in the listed window), then the rest, by name.
+- **`/monthly`** (`cmd/website/monthly.go`): one calendar month (UTC), the current one by default,
+  `?month=previous` for the one before (any other `month` value is a 404). Same rows, events and
+  template parts as `/weekly` (`buildPeriod`/`buildRow`), with 8-hour blocks aligned to 00/08/16 UTC
+  (84-93 per row); blocks of the current month not started yet are `Future` (outlined, "not yet"), never
+  no data. Minutes come from `slo.RollupPackagesRange` (same classification, DegradedForMin warm-up minutes
+  before the month cut, overview race rule only while the month is open), fetched one package group
+  (short + alt) at a time because a month is ~1M minute rows. Two background caches: current refreshed
+  every 5 min, previous hourly, both at once when the month changes (1-minute check). Stale (15 min /
+  3 h) = warning line + `no-store`; otherwise `public, max-age=3600`. The switcher labels come from the
+  cached months. `weekly.js` lays out any number of blocks per row.
 
 ### Per-package configuration (`packages`)
 

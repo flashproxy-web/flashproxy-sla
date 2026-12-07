@@ -135,6 +135,8 @@ func TestSuccessCacheHeaders(t *testing.T) {
 		{"/sla", "public, max-age=300"},
 		{"/datacenter", "no-cache"}, // no chips: revalidate
 		{"/weekly", "public, max-age=3600"},
+		{"/monthly", "public, max-age=3600"},
+		{"/monthly?month=previous", "public, max-age=3600"},
 		{"/incidents", "public, max-age=60, s-maxage=60"},
 		{"/llms.txt", ""},
 	} {
@@ -155,8 +157,8 @@ func TestErrorCacheHeadersRenderError(t *testing.T) {
 		return template.Must(template.New("x").Parse(`partial {{.NoSuchField}}`))
 	}
 	s := chromeServer(t) // packageExists finds datacenter
-	s.tmpl, s.slaTmpl, s.pkgTmpl, s.weeklyTmpl = bad(), bad(), bad(), bad()
-	for _, path := range []string{"/", "/sla", "/datacenter", "/weekly"} {
+	s.tmpl, s.slaTmpl, s.pkgTmpl, s.weeklyTmpl, s.monthlyTmpl = bad(), bad(), bad(), bad(), bad()
+	for _, path := range []string{"/", "/sla", "/datacenter", "/weekly", "/monthly"} {
 		w := serve(s, path)
 		checkErrorHeaders(t, path, w, http.StatusBadGateway)
 		if strings.Contains(w.Body.String(), "partial") {

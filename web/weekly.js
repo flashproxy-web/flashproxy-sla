@@ -1,8 +1,8 @@
-// "/weekly": place each product's 84 blocks on whole device pixels (bars.js),
-// the same way as the overview bars, so the gaps are even at any scaling or
-// zoom. Without this script the CSS grid in style.css lays the row out.
+// "/weekly" and "/monthly": place each product's blocks (84 on /weekly, 84-93 on
+// /monthly) on whole device pixels (bars.js), the same way as the overview bars,
+// so the gaps are even at any scaling or zoom. Without this script the CSS grid
+// in style.css lays the row out.
 (function () {
-  const N = 84; // blocks per row (weekly.go: 7 days of 2-hour blocks)
   const fb = window.flashBars;
   const host = document.querySelector(".wk");
   if (!host) return;
@@ -11,7 +11,8 @@
     const dpr = fb.pixelRatio();
     host.querySelectorAll(".wk-bars").forEach((el) => {
       const w = el.clientWidth || 0;
-      if (!w || el.children.length !== N) return;
+      const N = el.children.length; // blocks in this row
+      if (!w || !N) return;
       const wDev = Math.floor(w * dpr);
       const key = [wDev, N, dpr].join(":");
       if (el.dataset.lay === key) return; // already placed
