@@ -79,8 +79,9 @@ func rangeGroups(have []string, pkgs []Package) [][]string {
 // RollupPackagesRange is the cross-vantage rollup (the same classification as
 // RollupPackagesTrimAlts) over a fixed window [from, to) of whole minutes, for a
 // calendar page. Bars cover from up to the earlier of to and the current minute:
-// a window that is still open ends at the current minute, and when that newest
-// minute has no package data it is dropped (its rows may not have landed yet, the
+// a window that is still open (the current minute is inside it, its last minute
+// included) ends at the current minute, and when that newest minute has no package
+// data it is dropped (its rows may not have landed yet, the
 // overview's race rule). A closed window keeps every minute.
 //
 // The DegradedForMin minutes before from are fetched and classified as warm-up,
@@ -104,7 +105,7 @@ func RollupPackagesRange(ctx context.Context, ch *chstore.Client, db string, fro
 	for t := qFrom; t <= last; t += 60 {
 		grid = append(grid, t)
 	}
-	open := to-60 > cur
+	open := cur < to // the current minute is inside the window, its last minute included
 
 	rows, err := ch.QueryJSON(ctx, rangePackagesSQL(db, qFrom, last+60))
 	if err != nil {

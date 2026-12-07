@@ -143,3 +143,36 @@ func TestRollupPackagesRangeOpen(t *testing.T) {
 		t.Errorf("a range in the future: no error")
 	}
 }
+
+// The window's last minute is still open: an empty newest minute is dropped
+// there too. Once the window has ended every minute is kept.
+func TestRollupPackagesRangeLastMinute(t *testing.T) {
+	from := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC).Unix()
+	to := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC).Unix()
+	var c rangeCH
+	ch := c.server(t, []string{"isp"}, func(q string) []string {
+		var rs []string
+		for m := int64(2); m < 12; m++ { // up to 23:58, nothing yet for 23:59
+			rs = append(rs, minuteRow("isp", "v1", to-m*60, 10, 100))
+		}
+		return rs
+	})
+	for _, c := range []struct {
+		name   string
+		now    time.Time
+		lastT  int64
+		lastSt string
+	}{
+		{"23:59:30", time.Unix(to-30, 0), to - 120, "operational"},
+		{"closed", time.Unix(to+30, 0), to - 60, "no_data"},
+	} {
+		prs, err := RollupPackagesRange(context.Background(), ch, "sla", from, to, c.now, SLO{}, []Package{{Short: "isp"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		bars := prs[0].Bars
+		if b := bars[len(bars)-1]; b.T != c.lastT || b.Status != c.lastSt {
+			t.Errorf("%s: last bar %d %s, want %d %s", c.name, b.T, b.Status, c.lastT, c.lastSt)
+		}
+	}
+}
