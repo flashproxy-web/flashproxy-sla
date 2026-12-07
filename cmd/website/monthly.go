@@ -1,18 +1,17 @@
 package main
 
-// /monthly/YYYY-MM: one calendar month (UTC) of every package. Each URL names one
-// month and never changes meaning, so a page cannot become wrong when the month
-// turns; /monthly (the header link) and the unlinked /monthly?month=previous are
-// redirects to the month they mean at the time of the request. Months from
-// monthlyFirst up to the current one exist; anything else is a 404. The same rows,
-// blocks and events as /weekly (buildPeriod), with blocks of 8 hours aligned to
-// the month: 00:00, 08:00 and 16:00 UTC each day, 84 to 93 blocks. Blocks of the
-// current month that have not started yet are drawn empty ("not yet"), not as no
-// data.
+// /monthly/YYYY-MM: the current calendar month (UTC) of every package. The
+// database keeps only the current month (older months are archived), so only
+// the current month has a page; the URL still names the month, so a page cannot
+// change meaning when the month turns: after the turn the old month's URL is a
+// 404 and /monthly (the header link, a redirect) points at the new one. The same
+// rows, blocks and events as /weekly (buildPeriod), with blocks of 8 hours
+// aligned to the month: 00:00, 08:00 and 16:00 UTC each day, 84 to 93 blocks.
+// Blocks that have not started yet are drawn empty ("not yet"), not as no data.
 //
 // The minutes come from slo.RollupPackagesRange, which classifies them with the
 // same code as the overview and /weekly, fetching one package at a time (a month
-// is about a million minute rows). Every month is cached and refreshed in the
+// is about a million minute rows). The month is cached and refreshed in the
 // background; requests never query.
 
 import (
@@ -24,7 +23,6 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/flashproxy/flashproxy-status/internal/slo"
@@ -33,17 +31,20 @@ import (
 const (
 	monthlyBlockMin   = 8 * 60 // 3 blocks a day
 	monthlyTick       = time.Minute
-	monthlyCurEvery   = 5 * time.Minute // current month: same cadence as /weekly
-	monthlyPrevEvery  = time.Hour       // previous month: settled, refreshed rarely
-	monthlyCurStale   = 15 * time.Minute
-	monthlyPrevStale  = 3 * time.Hour
+	monthlyEvery      = 5 * time.Minute // same cadence as /weekly
+	monthlyStale      = 15 * time.Minute
 	monthlyMaxEvents  = 20
 	monthlyTitleFmt   = "January 2006"
+	monthlyPathFmt    = "2006-01"
 	monthlyCurOpenEnd = "ongoing at data end"
-	// An event that reaches the last minute of a closed month: the rollup reads
-	// no minute after the month, so it says nothing about what came next.
-	monthlyClosedOpenEnd = "ongoing at month end"
+	// monthlyFetchTimeout bounds one whole month refresh: a discovery query and
+	// one query per package group, one after another. Each query is still bounded
+	// by the ClickHouse client's own timeout, so one slow query cannot take it all.
+	monthlyFetchTimeout = 2 * time.Minute
 )
+
+// monthPathRe is the month segment of /monthly/YYYY-MM.
+var monthPathRe = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}$`)
 
 // monthStart is the first instant of t's calendar month in UTC.
 func monthStart(t time.Time) time.Time {
@@ -94,94 +95,27 @@ func bucketMonth(bars []slo.Bar, start, end int64, size int) []weeklyBlock {
 	return out
 }
 
-// monthlyFirst is the first month with a page. Earlier months 404.
-var monthlyFirst = time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-
-// monthPathRe is the month segment of /monthly/YYYY-MM.
-var monthPathRe = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}$`)
-
-const (
-	monthlyPathFmt = "2006-01"
-	monthlySettle  = 24 * time.Hour // a closed month is refetched hourly this long after it ends
-	monthlyFrozen  = "public, max-age=86400"
-	// monthlyFetchTimeout bounds one whole month refresh: a discovery query and
-	// one query per package group, one after another. Each query is still bounded
-	// by the ClickHouse client's own timeout, so one slow query cannot take it all.
-	monthlyFetchTimeout = 2 * time.Minute
-)
-
 // monthPath is the page of the month starting at start.
 func monthPath(start time.Time) string { return "/monthly/" + start.UTC().Format(monthlyPathFmt) }
 
-// monthCaches holds one cache per month, created on first refresh.
-type monthCaches struct {
-	now func() time.Time
-	mu  sync.Mutex
-	m   map[int64]*weeklyCache
+// newMonthlyCache is the cache of the current month's page.
+func newMonthlyCache(now func() time.Time) *weeklyCache {
+	return &weeklyCache{now: now, name: "monthly", timeout: monthlyFetchTimeout}
 }
 
-func newMonthCaches(now func() time.Time) *monthCaches {
-	return &monthCaches{now: now, m: map[int64]*weeklyCache{}}
-}
-
-// clock is c.now, or time.Now.
-func (c *monthCaches) clock() time.Time {
-	if c == nil || c.now == nil {
-		return time.Now()
-	}
-	return c.now()
-}
-
-// get returns the month's cache, nil if it has none yet (a nil cache answers
-// "warming up").
-func (c *monthCaches) get(start time.Time) *weeklyCache {
-	if c == nil {
-		return nil
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.m[start.Unix()]
-}
-
-// ensure returns the month's cache, creating it.
-func (c *monthCaches) ensure(start time.Time) *weeklyCache {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	wc := c.m[start.Unix()]
-	if wc == nil {
-		wc = &weeklyCache{now: c.now, name: "monthly " + start.UTC().Format(monthlyPathFmt), timeout: monthlyFetchTimeout}
-		c.m[start.Unix()] = wc
-	}
-	return wc
-}
-
-// monthsAvailable lists the months that have a page at now, newest first: the
-// current month back to monthlyFirst.
-func monthsAvailable(now time.Time) []time.Time {
-	var out []time.Time
-	for m := monthStart(now); !m.Before(monthlyFirst); m = m.AddDate(0, -1, 0) {
-		out = append(out, m)
-	}
-	return out
-}
-
-// fetchMonth is the fetch function of one month's cache.
+// fetchMonth is the fetch function of the month starting at start.
 func (s *server) fetchMonth(start time.Time) func(context.Context) (*weeklyData, error) {
 	return func(ctx context.Context) (*weeklyData, error) {
 		from, to := start.Unix(), start.AddDate(0, 1, 0).Unix()
-		now := s.months.clock()
+		now := s.monthly.clock()
 		t0 := time.Now()
 		prs, err := slo.RollupPackagesRange(ctx, s.ch, s.cfg.ClickHouse.DB, from, to, now, s.cfg.SLO, s.cfg.Packages)
 		if err != nil {
 			return nil, err
 		}
 		log.Printf("monthly refresh %s: %d packages, %.1fs", start.UTC().Format(monthlyPathFmt), len(prs), time.Since(t0).Seconds())
-		openEnd := monthlyCurOpenEnd
-		if now.Unix() >= to {
-			openEnd = monthlyClosedOpenEnd
-		}
 		rowOf := func(pr slo.PackageRollup, cfg Config) (weeklyRow, []weeklyEvent) {
-			return buildRow(pr, cfg, bucketMonth(pr.Bars, from, to, monthlyBlockMin), openEnd)
+			return buildRow(pr, cfg, bucketMonth(pr.Bars, from, to, monthlyBlockMin), monthlyCurOpenEnd)
 		}
 		d := buildPeriod(prs, s.cfg, rowOf, monthlyMaxEvents)
 		d.MonthStart = from
@@ -189,88 +123,40 @@ func (s *server) fetchMonth(start time.Time) func(context.Context) (*weeklyData,
 	}
 }
 
-// monthState says how far a cached month is: closed (the month has ended),
-// fetchedOpen (the value was fetched before it ended, so it still shows it as
-// open) and settled (fetched at least monthlySettle after the end: final).
-type monthState struct{ closed, fetchedOpen, settled bool }
-
-func monthStateOf(d *weeklyData, start, now time.Time) monthState {
-	end := start.AddDate(0, 1, 0)
-	st := monthState{closed: !now.Before(end)}
-	if d != nil {
-		st.fetchedOpen = d.FetchedAt.Before(end)
-		st.settled = !d.FetchedAt.Before(end.Add(monthlySettle))
-	}
-	return st
-}
-
-// monthDue reports whether a month's cache needs a refresh. The current month:
-// nothing cached or older than monthlyCurEvery. A closed month: nothing cached,
-// fetched while still open (refresh at once to close it), or not settled and
-// older than monthlyPrevEvery. A settled month is never refreshed.
+// monthDue reports whether the cache needs a refresh: nothing cached, another
+// month cached (the month turned), or older than monthlyEvery.
 func monthDue(c *weeklyCache, start time.Time) bool {
 	d, ok := c.get()
-	if !ok {
-		return true
-	}
-	now := c.clock()
-	st := monthStateOf(d, start, now)
-	switch {
-	case !st.closed:
-		return now.Sub(d.FetchedAt) >= monthlyCurEvery
-	case st.fetchedOpen:
-		return true
-	case st.settled:
-		return false
-	}
-	return now.Sub(d.FetchedAt) >= monthlyPrevEvery
+	return !ok || d.MonthStart != start.Unix() || c.clock().Sub(d.FetchedAt) >= monthlyEvery
 }
 
-// refreshMonthly refreshes every month that is due, newest first. A failed
-// refresh is retried at the next tick (one minute).
+// refreshMonthly refreshes the current month when it is due. A failed refresh is
+// retried at the next tick (one minute).
 func (s *server) refreshMonthly(ctx context.Context) {
-	for _, m := range monthsAvailable(s.months.clock()) {
-		c := s.months.ensure(m)
-		if monthDue(c, m) {
-			_ = c.refresh(ctx, s.fetchMonth(m))
-		}
+	cur := monthStart(s.monthly.clock())
+	if monthDue(s.monthly, cur) {
+		_ = s.monthly.refresh(ctx, s.fetchMonth(cur))
 	}
 }
 
-// startMonthly fetches every month once and then checks every minute which one
-// is due, in the background.
+// startMonthly fetches the month once and then checks every minute whether it is
+// due, in the background.
 func (s *server) startMonthly(ctx context.Context) {
 	go func() {
 		s.refreshMonthly(ctx)
 		t := time.NewTicker(monthlyTick)
 		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				s.refreshMonthly(ctx)
-			}
-		}
+		s.monthly.loop(ctx, t.C, s.refreshMonthly)
 	}()
-}
-
-// monthLink is one entry of the month switcher.
-type monthLink struct {
-	Href, Label string
-	Active      bool
 }
 
 type monthlyView struct {
 	*weeklyData
 	pageHead
 	SiteURL   string
-	Canonical string      // path of this page, /monthly/YYYY-MM
-	Title     string      // "November 2026"
-	Closed    bool        // the month has ended
-	Settled   bool        // closed and refetched after monthlySettle: final
-	Months    []monthLink // previous, this, next (those that have a page)
-	Blocks    int         // blocks per row
+	Canonical string // path of this page, /monthly/YYYY-MM
+	Title     string // "December 2026"
+	Blocks    int    // blocks per row
 	AsOf      string
 	WindowEnd string
 	Stale     bool
@@ -279,59 +165,29 @@ type monthlyView struct {
 	DegradedForMin int // degradedForMin, for the intro text
 }
 
-// handleMonthlyRedirect serves /monthly: a 302 to the current month, or with
-// ?month=previous to the one before (not linked from the site; a 404 while that
-// month is before monthlyFirst). ?month=current is the same as no month; any
-// other value is a 404. The redirect is no-cache: it changes when the month does.
+// handleMonthlyRedirect serves /monthly: a 302 to the current month, no-cache (it
+// changes when the month does). The query is ignored.
 func (s *server) handleMonthlyRedirect(w http.ResponseWriter, r *http.Request) {
-	target := monthStart(s.months.clock())
-	switch r.URL.Query().Get("month") {
-	case "", "current":
-	case "previous":
-		target = target.AddDate(0, -1, 0)
-	default:
-		notFound(w)
-		return
-	}
-	if target.Before(monthlyFirst) {
-		notFound(w)
-		return
-	}
 	w.Header().Set("Cache-Control", "no-cache")
-	http.Redirect(w, r, monthPath(target), http.StatusFound)
+	http.Redirect(w, r, monthPath(monthStart(s.monthly.clock())), http.StatusFound)
 }
 
-// handleMonthly serves /monthly/YYYY-MM from the month's cache. It never
-// queries. A malformed month, one before monthlyFirst or one after the current
-// month is a 404; a month not fetched yet answers "warming up".
+// handleMonthly serves /monthly/YYYY-MM from the cache. It never queries. Any
+// month but the current one (malformed, past or future) is a 404; the current
+// month not fetched yet (after a start or the month's turn) answers "warming up".
 func (s *server) handleMonthly(w http.ResponseWriter, r *http.Request) {
 	seg := strings.TrimPrefix(r.URL.Path, "/monthly/")
-	if !monthPathRe.MatchString(seg) {
+	now := s.monthly.clock()
+	start := monthStart(now)
+	if !monthPathRe.MatchString(seg) || seg != start.Format(monthlyPathFmt) {
 		notFound(w)
 		return
 	}
-	start, err := time.Parse(monthlyPathFmt, seg)
-	now := s.months.clock()
-	if err != nil || start.Before(monthlyFirst) || start.After(monthStart(now)) {
-		notFound(w)
-		return
-	}
-	c := s.months.get(start)
-	d, ok := c.get()
-	if !ok {
+	d, ok := s.monthly.get()
+	if !ok || d.MonthStart != start.Unix() {
 		w.Header().Set("Retry-After", "15")
 		httpError(w, "monthly data is warming up", http.StatusServiceUnavailable)
 		return
-	}
-	st := monthStateOf(d, start, now)
-	stale := false
-	switch {
-	case !st.closed:
-		stale = now.Sub(d.FetchedAt) > monthlyCurStale
-	case st.fetchedOpen: // ended, but the value still shows it open
-		stale = true
-	case !st.settled:
-		stale = now.Sub(d.FetchedAt) > monthlyPrevStale
 	}
 	path := monthPath(start)
 	title := start.Format(monthlyTitleFmt)
@@ -344,19 +200,12 @@ func (s *server) handleMonthly(w http.ResponseWriter, r *http.Request) {
 	if len(d.Rows) > 0 {
 		blocks = len(d.Rows[0].Blocks)
 	}
-	var months []monthLink
-	for _, m := range []time.Time{start.AddDate(0, -1, 0), start, start.AddDate(0, 1, 0)} {
-		if !m.Before(monthlyFirst) && !m.After(monthStart(now)) {
-			months = append(months, monthLink{Href: monthPath(m), Label: m.Format(monthlyTitleFmt), Active: m.Equal(start)})
-		}
-	}
 	v := monthlyView{
-		weeklyData: d, SiteURL: s.cfg.SiteURL, Canonical: path, Title: title, Closed: st.closed, Settled: st.settled,
+		weeklyData: d, SiteURL: s.cfg.SiteURL, Canonical: path, Title: title,
 		pageHead: pageHead{Active: "monthly", UpdatedAt: headTime(d.FetchedAt)},
-		Months:   months,
 		Blocks:   blocks,
 		AsOf:     d.FetchedAt.UTC().Format(weeklyTimeFmt),
-		Stale:    stale,
+		Stale:    now.Sub(d.FetchedAt) > monthlyStale,
 		JSONLD:   template.JS(ld),
 
 		DegradedForMin: degradedForMin(s.cfg),
@@ -365,11 +214,8 @@ func (s *server) handleMonthly(w http.ResponseWriter, r *http.Request) {
 		v.WindowEnd = time.Unix(d.WindowEnd, 0).UTC().Format(weeklyTimeFmt)
 	}
 	cc := weeklyCacheControl
-	switch {
-	case stale:
+	if v.Stale {
 		cc = errorCacheControl
-	case st.settled:
-		cc = monthlyFrozen
 	}
 	renderHTML(w, s.monthlyTmpl, v, cc, "monthly")
 }

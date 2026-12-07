@@ -153,7 +153,7 @@ type server struct {
 	weekly     *weeklyCache
 	weeklyTmpl *template.Template
 
-	months      *monthCaches // /monthly/YYYY-MM: one cache per month
+	monthly     *weeklyCache // /monthly/YYYY-MM: the current month
 	monthlyTmpl *template.Template
 
 	readyMu sync.Mutex
@@ -179,7 +179,7 @@ func main() {
 		weekly:     &weeklyCache{now: time.Now},
 		weeklyTmpl: parsePage(cfg.WebDir, "weekly.html.tmpl"),
 
-		months:      newMonthCaches(time.Now),
+		monthly:     newMonthlyCache(time.Now),
 		monthlyTmpl: parsePage(cfg.WebDir, "monthly.html.tmpl"),
 	}
 	s.startWeekly(context.Background()) // no graceful shutdown: ends with the process
@@ -1215,22 +1215,9 @@ func (s *server) handleSitemap(w http.ResponseWriter, r *http.Request) {
   <url><loc>%s/sla</loc><lastmod>%s</lastmod><changefreq>monthly</changefreq><priority>0.9</priority></url>
   <url><loc>%s/incidents</loc><lastmod>%s</lastmod><changefreq>hourly</changefreq><priority>0.7</priority></url>
   <url><loc>%s/weekly</loc><lastmod>%s</lastmod><changefreq>hourly</changefreq><priority>0.6</priority></url>
-%s</urlset>
-`, s.cfg.SiteURL, today, s.cfg.SiteURL, today, s.cfg.SiteURL, today, s.cfg.SiteURL, today, s.monthlySitemap(today))
-}
-
-// monthlySitemap lists every /monthly/YYYY-MM page: the current month changes
-// hourly, a closed one rarely.
-func (s *server) monthlySitemap(today string) string {
-	var b strings.Builder
-	for i, m := range monthsAvailable(s.months.clock()) {
-		freq := "hourly"
-		if i > 0 {
-			freq = "yearly"
-		}
-		fmt.Fprintf(&b, "  <url><loc>%s%s</loc><lastmod>%s</lastmod><changefreq>%s</changefreq><priority>0.6</priority></url>\n", s.cfg.SiteURL, monthPath(m), today, freq)
-	}
-	return b.String()
+  <url><loc>%s%s</loc><lastmod>%s</lastmod><changefreq>hourly</changefreq><priority>0.6</priority></url>
+</urlset>
+`, s.cfg.SiteURL, today, s.cfg.SiteURL, today, s.cfg.SiteURL, today, s.cfg.SiteURL, today, s.cfg.SiteURL, monthPath(monthStart(s.monthly.clock())), today)
 }
 
 func (s *server) handleLLMs(w http.ResponseWriter, r *http.Request) {

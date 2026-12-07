@@ -46,22 +46,9 @@ func chromeServer(t *testing.T) *server {
 		weekly:     &weeklyCache{now: func() time.Time { return fetched }, val: &weeklyData{FetchedAt: fetched}},
 
 		monthlyTmpl: parsePage(web, "monthly.html.tmpl"),
-		months:      chromeMonths(),
+		monthly:     &weeklyCache{now: func() time.Time { return fetched }, val: &weeklyData{FetchedAt: fetched, MonthStart: monthStart(fetched).Unix()}},
 	}
 }
-
-// chromeMonths holds January 2027 (open) and December 2026 (closed and settled),
-// both fetched at chromeMonthAt, the monthly pages' clock.
-func chromeMonths() *monthCaches {
-	now := func() time.Time { return chromeMonthAt }
-	c := newMonthCaches(now)
-	for _, m := range monthsAvailable(chromeMonthAt) {
-		c.ensure(m).val = &weeklyData{FetchedAt: chromeMonthAt, MonthStart: m.Unix()}
-	}
-	return c
-}
-
-var chromeMonthAt = time.Date(2027, 1, 13, 17, 17, 42, 0, time.UTC)
 
 var (
 	chromeTagRe     = regexp.MustCompile(`<[^>]*>`)
@@ -92,8 +79,7 @@ func TestPageChrome(t *testing.T) {
 		{"sla", "/sla", "FlashProxy SLA / Service Level Agreement [ Weekly ] [ Monthly ] [ Incidents ] 100% uptime SLA updated", ""},
 		{"incidents", "/incidents", "FlashProxy SLA [ Weekly ] [ Monthly ] [ Incidents ] 100% uptime SLA updated", "incidents"},
 		{"weekly", "/weekly", "FlashProxy SLA [ Weekly ] [ Monthly ] [ Incidents ] 100% uptime SLA updated", "weekly"},
-		{"monthly", "/monthly/2027-01", "FlashProxy SLA [ Weekly ] [ Monthly ] [ Incidents ] 100% uptime SLA updated", "monthly"},
-		{"monthly-closed", "/monthly/2026-12", "FlashProxy SLA [ Weekly ] [ Monthly ] [ Incidents ] 100% uptime SLA updated", "monthly"},
+		{"monthly", "/monthly/2026-11", "FlashProxy SLA [ Weekly ] [ Monthly ] [ Incidents ] 100% uptime SLA updated", "monthly"},
 	}
 	wantFooter := "synthetic probes · 100% Uptime SLA · every value on this page was recorded by this open-source app · source v" + version.Version()
 	var firstFooter string
@@ -255,7 +241,7 @@ func TestDegradedForMinText(t *testing.T) {
 	}{{0, "for 5 consecutive minutes"}, {3, "for 3 consecutive minutes"}} {
 		s := chromeServer(t)
 		s.cfg.SLO.DegradedForMin = c.cfg
-		for _, path := range []string{"/weekly", "/monthly/2027-01", "/incidents", "/datacenter"} {
+		for _, path := range []string{"/weekly", "/monthly/2026-11", "/incidents", "/datacenter"} {
 			w := wkGet(s, path)
 			if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), c.want) {
 				t.Errorf("degraded_for_min %d: %s (%d) lacks %q", c.cfg, path, w.Code, c.want)

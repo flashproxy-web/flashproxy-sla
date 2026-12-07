@@ -21,14 +21,8 @@
   <div class="wrap">
     {{template "header" .}}
 
-    {{/* Month switcher (previous, this and next month, those that have a page),
-         hidden for now; every /monthly/YYYY-MM page still answers. To show it
-         again, take it out of this comment.
-    <nav class="mnav" aria-label="Month">{{range $i, $m := .Months}}{{if $i}} {{end}}<a href="{{$m.Href}}" class="plain{{if $m.Active}} bold{{end}}"{{if $m.Active}} aria-current="page"{{end}}>[ {{$m.Label}} ]</a>{{end}}</nav>
-    */}}
-
     <section class="intro">
-      <p>Every product in {{.Title}} (UTC){{if not .Closed}} so far{{end}}, one block per 8 hours. A product is <strong>Down</strong> only when every vantage point fails the same minute, and <strong>Degraded</strong> when its best-vantage average response time stays above the product's threshold for {{.DegradedForMin}} consecutive minutes.</p>
+      <p>Every product in {{.Title}} (UTC) so far, one block per 8 hours. A product is <strong>Down</strong> only when every vantage point fails the same minute, and <strong>Degraded</strong> when its best-vantage average response time stays above the product's threshold for {{.DegradedForMin}} consecutive minutes.</p>
       <p>Data as of {{.AsOf}}{{if .WindowEnd}} (window ends {{.WindowEnd}}){{end}}.{{if .Stale}} <strong>Refresh is failing; showing the last good data.</strong>{{end}}{{if .OverallHasData}} All products: {{.Overall}} (pooled by minute, not an SLA figure).{{end}}</p>
     </section>
 
@@ -37,7 +31,7 @@
       <span><i class="s-deg"></i>degraded</span>
       <span><i class="s-op"></i>operational</span>
       <span><i class="s-nd"></i>no data</span>
-      <span>one block = 8 hours (00:00, 08:00, 16:00 UTC); segment heights = minutes in each state; grey = minutes without data{{if not .Closed}}; outlined = not yet{{end}}</span>
+      <span>one block = 8 hours (00:00, 08:00, 16:00 UTC); segment heights = minutes in each state; grey = minutes without data; outlined = not yet</span>
     </div>
 
     {{if .Rows}}
@@ -87,7 +81,7 @@
     </div>
     {{end}}
 
-    <p class="inc-note">{{if .Settled}}This month is final; the page may be cached for up to a day.{{else if .Closed}}This page is rebuilt every hour for a day after the month ends and may be cached for up to an hour.{{else}}This page is rebuilt every 5 minutes and may be cached for up to an hour.{{end}} Events here are cut at the edges of the month and can differ at those edges from <a href="/incidents">past incidents</a>, which covers the last 30 days and carries the official statements.</p>
+    <p class="inc-note">This page is rebuilt every 5 minutes and may be cached for up to an hour. Events here are cut at the edges of the month and can differ at those edges from <a href="/incidents">past incidents</a>, which covers the last 30 days and carries the official statements.</p>
 
     {{template "footer" .}}
   </div>

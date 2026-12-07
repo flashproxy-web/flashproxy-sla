@@ -345,9 +345,9 @@ func (c *weeklyCache) get() (*weeklyData, bool) {
 	return c.val, c.val != nil
 }
 
-// clock is c.now, or time.Now for a cache built without one.
+// clock is c.now, or time.Now for a cache built without one (or a nil cache).
 func (c *weeklyCache) clock() time.Time {
-	if c.now == nil {
+	if c == nil || c.now == nil {
 		return time.Now()
 	}
 	return c.now()
