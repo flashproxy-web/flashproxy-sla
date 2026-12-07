@@ -274,18 +274,18 @@ func TestMonthlyFetchedOpenIsStale(t *testing.T) {
 	}
 }
 
-// A degraded run that reaches the end of a closed month is shown as continuing
-// into the next month, not as ongoing.
+// A degraded run that reaches the end of a closed month is "ongoing at month
+// end": nothing after the month is read, so it is not said to continue.
 func TestMonthlyOpenEndText(t *testing.T) {
 	bars := wkBars(mDec, int((mJan-mDec)/60), "operational")
 	for i := len(bars) - 10; i < len(bars); i++ {
 		bars[i].Status = "degraded"
 	}
 	rowOf := func(pr slo.PackageRollup, cfg Config) (weeklyRow, []weeklyEvent) {
-		return buildRow(pr, cfg, bucketMonth(pr.Bars, mDec, mJan, monthlyBlockMin), "continues into January 2027")
+		return buildRow(pr, cfg, bucketMonth(pr.Bars, mDec, mJan, monthlyBlockMin), monthlyClosedOpenEnd)
 	}
 	d := buildPeriod([]slo.PackageRollup{{Package: "isp", UptimePct: 99, Bars: bars}}, Config{}, rowOf, monthlyMaxEvents)
-	if len(d.Events) != 1 || d.Events[0].End != "continues into January 2027" {
+	if len(d.Events) != 1 || d.Events[0].End != "ongoing at month end" {
 		t.Errorf("events = %+v", d.Events)
 	}
 	if got := fmt.Sprint(d.Rows[0].DegradedEvents); got != "1" {

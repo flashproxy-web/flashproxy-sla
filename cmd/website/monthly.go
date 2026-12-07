@@ -40,6 +40,9 @@ const (
 	monthlyMaxEvents  = 20
 	monthlyTitleFmt   = "January 2006"
 	monthlyCurOpenEnd = "ongoing at data end"
+	// An event that reaches the last minute of a closed month: the rollup reads
+	// no minute after the month, so it says nothing about what came next.
+	monthlyClosedOpenEnd = "ongoing at month end"
 )
 
 // monthStart is the first instant of t's calendar month in UTC.
@@ -175,7 +178,7 @@ func (s *server) fetchMonth(start time.Time) func(context.Context) (*weeklyData,
 		log.Printf("monthly refresh %s: %d packages, %.1fs", start.UTC().Format(monthlyPathFmt), len(prs), time.Since(t0).Seconds())
 		openEnd := monthlyCurOpenEnd
 		if now.Unix() >= to {
-			openEnd = "continues into " + time.Unix(to, 0).UTC().Format(monthlyTitleFmt)
+			openEnd = monthlyClosedOpenEnd
 		}
 		rowOf := func(pr slo.PackageRollup, cfg Config) (weeklyRow, []weeklyEvent) {
 			return buildRow(pr, cfg, bucketMonth(pr.Bars, from, to, monthlyBlockMin), openEnd)
