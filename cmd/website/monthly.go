@@ -44,7 +44,10 @@ func monthStart(t time.Time) time.Time {
 // to end (unix, end exclusive). Each bar goes to the block its minute falls in;
 // bars outside [start, end) are ignored. A block that no bar reached is Future (it
 // lies after the newest bar: the rollup gives every minute up to its newest one a
-// bar, with or without data). The last block may be shorter than size when the
+// bar, with or without data). Future means "no kept minutes yet": either the block
+// has not started, or it is the block that started this minute and that minute was
+// dropped by the race rule (its rows not landed yet); both read "not yet".
+// The last block may be shorter than size when the
 // month does not divide evenly (it never does with 8 hours: every month is whole
 // days).
 func bucketMonth(bars []slo.Bar, start, end int64, size int) []weeklyBlock {
