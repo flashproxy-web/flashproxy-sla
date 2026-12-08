@@ -1,5 +1,12 @@
 -- Migration 004 — WIPE the measurement tables and recreate them partitioned by month.
 --
+-- ONE-TIME. DO NOT RUN AGAIN. It was applied to the live database on 2026-12-07, and
+-- schema/clickhouse.sql already creates the tables partitioned, so neither the live box
+-- nor a fresh install needs it. Upgrading an older database: run 001-003 only, then
+-- recreate the tables from schema/clickhouse.sql if you want the partitioning. To reset
+-- data later, use the STOP -> TRUNCATE -> START procedure in CLAUDE.md, not this file.
+-- The guard below refuses to run once sla.probe_raw is partitioned.
+--
 -- DESTRUCTIVE: every probe row, event, ledger entry and checkpoint is deleted, and
 -- every stream starts again at seq 1 from the genesis hash. Used once, on 2026-12-07,
 -- to start the live database anew (data before that was collected while the SLA was
@@ -17,7 +24,9 @@
 --   3. Run this file as sla_admin on the ClickHouse host (loopback), e.g.
 --        clickhouse-client --port 29000 --user sla_admin --password '<pw>' --multiquery \
 --          < deploy/migrations/004-wipe-and-partition-by-month.sql
---      (or one statement per HTTP request to the loopback admin endpoint).
+--      (or one statement per HTTP request to the loopback admin endpoint; then send the
+--      guard SELECT first and stop if it fails: over HTTP nothing else stops the drops).
+--      clickhouse-client --multiquery stops at the guard's error; never add --ignore-error.
 --   4. Start the workers. Each resumes an empty stream: seq 1, prev_hash = genesis.
 --      The monitor signs fresh checkpoints within checkpoint_every_sec.
 --   5. Run cmd/verify.
@@ -26,6 +35,12 @@
 -- recreated tables (--rm drops them first; name them so incident_statements is untouched):
 --   clickhouse-backup restore --rm \
 --     -t 'sla.probe_raw,sla.probe_1m,sla.probe_1m_mv,sla.events,sla.ledger,sla.ledger_checkpoints' <backup>
+
+-- Guard: refuse to run on a database that is already migrated (or created from the
+-- current schema). The old probe_raw had no partition key; any key means 004 has run.
+SELECT throwIf(count() > 0, 'migration 004 already applied: sla.probe_raw is partitioned; do not re-run')
+FROM system.tables
+WHERE database = 'sla' AND name = 'probe_raw' AND partition_key != '';
 
 -- The materialised view first, so nothing writes into probe_1m while it is replaced.
 DROP VIEW IF EXISTS sla.probe_1m_mv SYNC;
