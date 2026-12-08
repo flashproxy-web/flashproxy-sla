@@ -38,7 +38,7 @@
         <tr><td>Residential</td><td>1000 ms</td><td>1000 ms</td></tr>
         <tr><td>Mobile</td><td>2000 ms</td><td>2000 ms</td></tr>
       </table>
-      <p>Other FlashProxy products (Residential Lite, Mobile USA, Unlimited Residential, Dedicated ISP) are <strong>not covered</strong> by this SLA.</p>
+      <p><strong>Only the products listed above are covered</strong>, each in both of its tiers. Any FlashProxy product not listed in this table is not covered by this SLA.</p>
 
       <h2>1. The Guarantee</h2>
       <p>FlashProxy guarantees <strong>100% availability</strong> for each covered product. <strong>Any</strong> qualifying downtime or service degradation results in <strong>automatic, proportional compensation</strong> — no claim or ticket required. There is no monthly downtime allowance: the bar is 100%, and compensation accrues from the first qualifying minute (subject to the plan-type thresholds and exclusions below). This SLA is measured and enforced per product, per calendar month, per affected customer.</p>
@@ -50,7 +50,7 @@
         <li><strong>Degraded</strong> — the product is Available, but its <strong>average round-trip response time from its best (lowest-latency) vantage exceeds the product's Degraded threshold (see Covered Products) for 5 consecutive minutes</strong>. It remains Degraded until that average recovers below the threshold. Degraded time counts at <strong>½ weight</strong>.</li>
         <li><strong>Down</strong> — the product is not Available from <strong>all measured vantage points simultaneously</strong>, for reasons within FlashProxy's reasonable control. A failure seen from only one vantage (e.g. a single region's network path to the product) is <em>not</em> Down — only a simultaneous failure across every vantage counts, since that isolates a fault in the proxy itself rather than one network path to it.
           <ul>
-            <li><strong>Per-vantage availability rule.</strong> <em>Standard products:</em> a vantage point is unavailable in a minute when fewer than 90% of its connection checks in that minute succeed. <em>Mobile:</em> a vantage point is unavailable in a minute when <strong>more than 50% of its connection checks in that minute fail</strong>. Each vantage point runs 3 connection checks per minute, so <strong>2 failed checks</strong> make it unavailable; 1 failed check does not.</li>
+            <li><strong>Per-vantage availability rule.</strong> <em>Standard products:</em> a vantage point is unavailable in a minute when fewer than 90% of its connection checks in that minute succeed. <em>Mobile:</em> a vantage point is unavailable in a minute when <strong>more than 50% of its connection checks in that minute fail</strong>; with 3 connection checks per minute, <strong>2 failed checks</strong> make a Mobile vantage point unavailable and 1 failed check does not.</li>
           </ul>
         </li>
         <li><strong>Impact Minutes</strong> = Down minutes + (½ × Degraded minutes), per product, per month.</li>
