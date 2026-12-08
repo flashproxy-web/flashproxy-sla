@@ -34,9 +34,15 @@
 --      The monitor signs fresh checkpoints within checkpoint_every_sec.
 --   5. Run cmd/verify.
 --
--- Stopped part-way (any error after the guard): do NOT re-run this file; the guard
--- refuses once probe_raw is partitioned. Either create the missing objects from
--- schema/clickhouse.sql and run the completeness check again, or roll back below.
+-- Stopped part-way (any error after the guard), workers still stopped. Every DROP
+-- comes before every CREATE, so the guard tells the two cases apart:
+--   - Guard passes (stopped during the drops: probe_raw is still the old table or is
+--     gone): re-run this whole file. It finishes the wipe. Do NOT just create the
+--     missing objects: the old ledger/ledger_checkpoints may have survived, the workers
+--     would resume their old chain head and cmd/verify would fail every recent entry.
+--   - Guard refuses (probe_raw was recreated, so every drop completed): create the
+--     missing objects from schema/clickhouse.sql, then run the completeness check again.
+-- Or roll back as below.
 --
 -- Rollback: with the workers stopped again, restore the backup from step 2 over the
 -- recreated tables (--rm drops them first; name them so incident_statements is untouched):
@@ -163,15 +169,17 @@ FROM sla.probe_raw
 GROUP BY bucket, vantage, package, scenario;
 
 -- Completeness check (the gate of step 4): fails unless every object exists with its
--- new definition and probe_1m_mv feeds probe_1m from probe_raw. A run that stopped
--- before the view would let workers write raw rows that never reach probe_1m, and
--- cmd/verify (raw chain + checkpoints) would not notice.
+-- new definition, every table is empty and probe_1m_mv feeds probe_1m from probe_raw.
+-- A run that stopped before the view would let workers write raw rows that never reach
+-- probe_1m, and cmd/verify (raw chain + checkpoints) would not notice. Empty tables
+-- catch an old ledger or checkpoints that survived a run stopped during the drops
+-- (the workers are stopped, so nothing can have written to the new tables yet).
 SELECT throwIf(
-      countIf(name = 'probe_raw'          AND engine = 'MergeTree'            AND partition_key = 'toYYYYMM(ts)')
-    + countIf(name = 'events'             AND engine = 'MergeTree'            AND partition_key = 'toYYYYMM(ts)')
-    + countIf(name = 'probe_1m'           AND engine = 'AggregatingMergeTree' AND partition_key = 'toYYYYMM(bucket)')
-    + countIf(name = 'ledger'             AND engine = 'MergeTree')
-    + countIf(name = 'ledger_checkpoints' AND engine = 'MergeTree')
+      countIf(name = 'probe_raw'          AND engine = 'MergeTree'            AND partition_key = 'toYYYYMM(ts)'     AND total_rows = 0)
+    + countIf(name = 'events'             AND engine = 'MergeTree'            AND partition_key = 'toYYYYMM(ts)'     AND total_rows = 0)
+    + countIf(name = 'probe_1m'           AND engine = 'AggregatingMergeTree' AND partition_key = 'toYYYYMM(bucket)' AND total_rows = 0)
+    + countIf(name = 'ledger'             AND engine = 'MergeTree'                                                   AND total_rows = 0)
+    + countIf(name = 'ledger_checkpoints' AND engine = 'MergeTree'                                                   AND total_rows = 0)
     + countIf(name = 'probe_1m_mv'        AND engine = 'MaterializedView'
               AND create_table_query LIKE '%TO sla.probe_1m %'
               AND create_table_query LIKE '%FROM sla.probe_raw %') != 6,
