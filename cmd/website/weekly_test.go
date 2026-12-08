@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"html/template"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -451,10 +450,7 @@ func TestWeeklyCacheLoop(t *testing.T) {
 
 func wkServer(t *testing.T, cfg Config, now func() time.Time) *server {
 	t.Helper()
-	tmpl, err := template.ParseFiles("../../web/weekly.html.tmpl", "../../web/partials.html.tmpl")
-	if err != nil {
-		t.Fatal(err)
-	}
+	tmpl := parsePage("../../web", "weekly.html.tmpl")
 	cfg.SiteURL = "https://status.example"
 	return &server{cfg: cfg, weekly: &weeklyCache{now: now}, weeklyTmpl: tmpl}
 }

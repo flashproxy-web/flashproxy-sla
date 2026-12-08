@@ -460,7 +460,12 @@ func rollupSeries(byMinute map[int64]Minute, grid []int64, now int64, s SLO) Van
 
 // fetchMinutes pulls the per-(package, vantage) minute series for the window.
 func fetchMinutes(ctx context.Context, ch *chstore.Client, db string, windowMin int) (map[string]map[string]map[int64]Minute, error) {
-	rows, err := ch.QueryJSON(ctx, MinutesSQL(db, windowMin))
+	return fetchMinutesSQL(ctx, ch, MinutesSQL(db, windowMin))
+}
+
+// fetchMinutesSQL runs a query with MinutesSQL's columns and groups its rows.
+func fetchMinutesSQL(ctx context.Context, ch *chstore.Client, sql string) (map[string]map[string]map[int64]Minute, error) {
+	rows, err := ch.QueryJSON(ctx, sql)
 	if err != nil {
 		return nil, err
 	}
@@ -547,6 +552,10 @@ type PackageRollup struct {
 	UptimePct     float64
 	Bars          []Bar
 	Vantages      []VantageRollup
+	// PrevStatus is the classified status of the minute just before Bars, when a
+	// slice cut it off (sliceRollup); "" when unknown. It tells an incident that
+	// starts at the first bar from one already in progress. Not in the JSON API.
+	PrevStatus string `json:"-"`
 }
 
 // rollupPackageSeries computes the package's authoritative CROSS-VANTAGE rollup plus
@@ -778,7 +787,21 @@ func trimRollup(pr PackageRollup, blocks int, now int64, s SLO) PackageRollup {
 	if pr.Bars[n-1].Status == "no_data" {
 		lo = drop - 1
 	}
-	pr.Bars = pr.Bars[lo : lo+blocks : lo+blocks]
+	return sliceRollup(pr, lo, lo+blocks, now, s)
+}
+
+// sliceRollup keeps bars [lo, hi) of an already classified rollup of n bars, in
+// the package bars and in every vantage's bars of length n, and recomputes the
+// current status, age and uptime of the package and of each vantage from the kept
+// bars (statuses are not re-classified). 0 <= lo <= hi <= n.
+func sliceRollup(pr PackageRollup, lo, hi int, now int64, s SLO) PackageRollup {
+	n := len(pr.Bars)
+	s = s.withDefaults()
+	pr.PrevStatus = ""
+	if lo > 0 && lo <= n {
+		pr.PrevStatus = pr.Bars[lo-1].Status
+	}
+	pr.Bars = pr.Bars[lo:hi:hi]
 	cur, uptime := summarizeBars(pr.Bars, now, s)
 	pr.Status, pr.ResponseMsAvg, pr.SuccessPct = cur.Status, cur.ResponseMsAvg, cur.SuccessPct
 	pr.Samples, pr.AgeSeconds, pr.UptimePct = cur.Samples, cur.AgeSeconds, uptime
@@ -788,7 +811,7 @@ func trimRollup(pr PackageRollup, blocks int, now int64, s SLO) PackageRollup {
 	vans := make([]VantageRollup, len(pr.Vantages))
 	for i, vr := range pr.Vantages {
 		if len(vr.Bars) == n {
-			vr.Bars = vr.Bars[lo : lo+blocks : lo+blocks]
+			vr.Bars = vr.Bars[lo:hi:hi]
 			vr.Current, vr.UptimePct = summarizeBars(vr.Bars, now, s)
 			vr.Current.Vantage = vr.Vantage
 		}

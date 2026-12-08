@@ -28,6 +28,7 @@ import (
 
 	"github.com/flashproxy/flashproxy-status/internal/chstore"
 	"github.com/flashproxy/flashproxy-status/internal/slo"
+	"github.com/flashproxy/flashproxy-status/internal/version"
 )
 
 type chConn struct {
@@ -152,6 +153,9 @@ type server struct {
 	weekly     *weeklyCache
 	weeklyTmpl *template.Template
 
+	monthly     *weeklyCache // /monthly/YYYY-MM: the current month
+	monthlyTmpl *template.Template
+
 	readyMu sync.Mutex
 	readyAt time.Time
 	readyOK bool
@@ -159,7 +163,9 @@ type server struct {
 
 func main() {
 	cfgPath := flag.String("config", "config/website.json", "config path")
+	showVersion := version.Flag()
 	flag.Parse()
+	version.Exit("website", *showVersion)
 
 	cfg := loadConfig(*cfgPath)
 	s := &server{
@@ -172,8 +178,12 @@ func main() {
 
 		weekly:     &weeklyCache{now: time.Now},
 		weeklyTmpl: parsePage(cfg.WebDir, "weekly.html.tmpl"),
+
+		monthly:     newMonthlyCache(time.Now),
+		monthlyTmpl: parsePage(cfg.WebDir, "monthly.html.tmpl"),
 	}
 	s.startWeekly(context.Background()) // no graceful shutdown: ends with the process
+	s.startMonthly(context.Background())
 
 	srv := &http.Server{
 		Addr:              cfg.Listen,
@@ -187,30 +197,47 @@ func main() {
 	}
 
 	if cfg.TLSCertFile != "" && cfg.TLSKeyFile != "" {
-		log.Printf("website (read-only, TLS) listening on %s as ch-user=%q", cfg.Listen, cfg.ClickHouse.User)
+		log.Printf("%s (read-only, TLS) listening on %s as ch-user=%q", version.String("website"), cfg.Listen, cfg.ClickHouse.User)
 		log.Fatal(srv.ListenAndServeTLS(cfg.TLSCertFile, cfg.TLSKeyFile))
 	}
-	log.Printf("website (read-only) listening on %s as ch-user=%q", cfg.Listen, cfg.ClickHouse.User)
+	log.Printf("%s (read-only) listening on %s as ch-user=%q", version.String("website"), cfg.Listen, cfg.ClickHouse.User)
 	log.Fatal(srv.ListenAndServe())
 }
 
 // parsePage parses one page template together with the shared header and footer
 // (partials.html.tmpl). The page file comes first, so Execute renders the page.
 func parsePage(webDir, page string) *template.Template {
-	return template.Must(template.ParseFiles(filepath.Join(webDir, page), filepath.Join(webDir, "partials.html.tmpl")))
+	return template.Must(template.New(page).Funcs(pageFuncs).ParseFiles(filepath.Join(webDir, page), filepath.Join(webDir, "partials.html.tmpl")))
+}
+
+// pageFuncs are the functions every page template may call. version is the
+// release version the footer shows (internal/version).
+var pageFuncs = template.FuncMap{
+	"version": version.Version,
 }
 
 // pageHead is what the shared header needs from a page. Every page data struct
 // embeds it.
 type pageHead struct {
 	Crumb     string // page name shown after "FlashProxy SLA / "; "" for none
-	Active    string // "weekly" | "incidents": the bracket link shown bold; "" for none
+	Active    string // "weekly" | "monthly" | "incidents": the bracket link shown bold; "" for none
 	UpdatedAt string // time of the data on the page, headTimeFmt in UTC
 }
 
 const headTimeFmt = "2006-01-02 15:04 MST" // UTC times: "2026-11-13 17:17 UTC"
 
 func headTime(t time.Time) string { return t.UTC().Format(headTimeFmt) }
+
+// degradedForMin is the effective number of consecutive minutes above the
+// threshold that make a package degraded, as the pages describe it: the
+// configured slo.degraded_for_min, or 5 (slo's withDefaults value) when unset.
+// The SLA page and its FAQ data state 5 as contract text and do not use it.
+func degradedForMin(cfg Config) int {
+	if cfg.SLO.DegradedForMin <= 0 {
+		return 5
+	}
+	return cfg.SLO.DegradedForMin
+}
 
 // routes registers every route. An exact pattern wins over the "/" subtree, so a
 // package named like a route cannot take it over.
@@ -231,6 +258,8 @@ func (s *server) routes() *http.ServeMux {
 	mux.HandleFunc("/sla", s.handleSLA)
 	mux.HandleFunc("/incidents", s.handleIncidents)
 	mux.HandleFunc("/weekly", s.handleWeekly)
+	mux.HandleFunc("/monthly", s.handleMonthlyRedirect)
+	mux.HandleFunc("/monthly/", s.handleMonthly)
 	mux.HandleFunc("/", s.handleRoot) // SSR for "/", three static files, /<package> detail pages
 	return mux
 }
@@ -583,6 +612,8 @@ func (s *server) handleMeta(w http.ResponseWriter, r *http.Request) {
 	pub := s.cfg.SLO
 	pub.PackageDegradedMs = nil // published per package in "packages" below
 	writeJSON(w, map[string]any{
+		"version":           version.Version(),  // release version (VERSION; tag v<version>)
+		"revision":          version.Revision(), // git commit of the build, "" when unknown
 		"public_clickhouse": s.cfg.PublicClickHouse,
 		"slo":               pub,
 		"packages":          pkgs,
@@ -675,8 +706,8 @@ const slaJSONLD = `[
 {"@context":"https://schema.org","@type":"Organization","name":"FlashProxy","url":"https://flashproxy.com"},
 {"@context":"https://schema.org","@type":"WebPage","name":"FlashProxy Service Level Agreement","url":"https://status.flashproxy.com/sla","description":"FlashProxy's 100% uptime guarantee with automatic, proportional compensation, independently verifiable via open-source monitoring and a public, integrity-protected metrics database."},
 {"@context":"https://schema.org","@type":"FAQPage","mainEntity":[
-{"@type":"Question","name":"Does FlashProxy offer an uptime SLA?","acceptedAnswer":{"@type":"Answer","text":"Yes. FlashProxy guarantees 100% availability on Datacenter, IPv6 Datacenter, Shared ISP USA, IPv6 Residential, and Shared ISP EU, with automatic, proportional compensation for any qualifying downtime or degradation."}},
-{"@type":"Question","name":"How does FlashProxy compensate for downtime?","acceptedAnswer":{"@type":"Answer","text":"Per-GB plans receive automatic account credits scaled to monthly availability. Time-based Unlimited plans receive an automatic SLA credit based on total plan cost. Degradation (best-vantage average round-trip response time above 50ms for 5 consecutive minutes) counts at half weight."}},
+{"@type":"Question","name":"Does FlashProxy offer an uptime SLA?","acceptedAnswer":{"@type":"Answer","text":"Yes. FlashProxy guarantees 100% availability on Datacenter, IPv6 Datacenter, Shared ISP USA, IPv6 Residential, Shared ISP EU, Residential, and Mobile, with automatic, proportional compensation for any qualifying downtime or degradation."}},
+{"@type":"Question","name":"How does FlashProxy compensate for downtime?","acceptedAnswer":{"@type":"Answer","text":"Per-GB plans receive automatic account credits scaled to monthly availability. Time-based Unlimited plans receive an automatic SLA credit based on total plan cost. Degradation (best-vantage average round-trip response time above the product's Degraded threshold for 5 consecutive minutes: 50 ms for most products, 1000 ms for Residential, 2000 ms for Mobile) counts at half weight."}},
 {"@type":"Question","name":"Is FlashProxy's SLA independently verifiable?","acceptedAnswer":{"@type":"Answer","text":"Yes. The monitoring system is fully open source, and the ClickHouse metrics database that powers status.flashproxy.com is publicly readable and integrity-protected by a signed, hash-chained ledger, so anyone can reproduce every availability figure and confirm the data has not been tampered with."}}
 ]}
 ]`
@@ -765,10 +796,7 @@ func (s *server) handlePackage(w http.ResponseWriter, r *http.Request, pkg strin
 		pageHead: pageHead{Crumb: s.cfg.DisplayName(pkg), UpdatedAt: headTime(time.Now())},
 		SiteURL:  s.cfg.SiteURL, Package: pkg, Name: s.cfg.DisplayName(pkg),
 		DegradedMs:     fmtMs(s.cfg.SLO.DegradedThresholdFor(pkg)),
-		DegradedForMin: s.cfg.SLO.DegradedForMin,
-	}
-	if d.DegradedForMin <= 0 {
-		d.DegradedForMin = 5 // slo's withDefaults value
+		DegradedForMin: degradedForMin(s.cfg),
 	}
 	// Vantage chips: names only, from the same rollup "/" renders. Best-effort: on
 	// error (or no recent data) the page renders without chips and charts all vantages.
@@ -881,6 +909,8 @@ type incidentsData struct {
 	Total      int
 	WindowDays int
 	JSONLD     template.JS
+
+	DegradedForMin int // degradedForMin, for the intro text
 }
 
 // pkgChip is one filter chip: raw key for data-pkg, display name for the label.
@@ -946,10 +976,11 @@ const incidentsCacheControl = "public, max-age=60, s-maxage=60"
 // error only when the incident query fails; chips and statements are best-effort.
 func (s *server) buildIncidents(r *http.Request) (incidentsData, error) {
 	d := incidentsData{
-		pageHead:   pageHead{Active: "incidents", UpdatedAt: headTime(time.Now())},
-		SiteURL:    s.cfg.SiteURL,
-		WindowDays: incidentsWindowMin / (24 * 60),
-		JSONLD:     template.JS(incidentsJSONLD),
+		pageHead:       pageHead{Active: "incidents", UpdatedAt: headTime(time.Now())},
+		SiteURL:        s.cfg.SiteURL,
+		WindowDays:     incidentsWindowMin / (24 * 60),
+		DegradedForMin: degradedForMin(s.cfg),
+		JSONLD:         template.JS(incidentsJSONLD),
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), incidentsQueryTimeout)
 	incs, err := slo.FetchIncidentsAlts(ctx, s.ch, s.cfg.ClickHouse.DB, incidentsWindowMin, s.cfg.SLO, s.cfg.Packages)
@@ -1184,8 +1215,9 @@ func (s *server) handleSitemap(w http.ResponseWriter, r *http.Request) {
   <url><loc>%s/sla</loc><lastmod>%s</lastmod><changefreq>monthly</changefreq><priority>0.9</priority></url>
   <url><loc>%s/incidents</loc><lastmod>%s</lastmod><changefreq>hourly</changefreq><priority>0.7</priority></url>
   <url><loc>%s/weekly</loc><lastmod>%s</lastmod><changefreq>hourly</changefreq><priority>0.6</priority></url>
+  <url><loc>%s%s</loc><lastmod>%s</lastmod><changefreq>hourly</changefreq><priority>0.6</priority></url>
 </urlset>
-`, s.cfg.SiteURL, today, s.cfg.SiteURL, today, s.cfg.SiteURL, today, s.cfg.SiteURL, today)
+`, s.cfg.SiteURL, today, s.cfg.SiteURL, today, s.cfg.SiteURL, today, s.cfg.SiteURL, today, s.cfg.SiteURL, monthPath(monthStart(s.monthly.clock())), today)
 }
 
 func (s *server) handleLLMs(w http.ResponseWriter, r *http.Request) {

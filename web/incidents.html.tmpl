@@ -25,7 +25,7 @@
     {{template "header" .}}
 
     <section class="intro">
-      <p>Every downtime and degradation episode FlashProxy has recorded, newest first. Each is detected automatically by the open-source prober — a product is marked <strong>Down</strong> only when every vantage point fails the same minute, and <strong>Degraded</strong> when its best-vantage response time stays above the SLA threshold for five consecutive minutes. Every event is committed to a public, signed, hash-chained <a href="/api/ledger">integrity ledger</a>, so this history is tamper-evident and independently verifiable. The same events are available as JSON from the <a href="/api/events">events API</a>.</p>
+      <p>Every downtime and degradation episode FlashProxy has recorded, newest first. Each is detected automatically by the open-source prober — a product is marked <strong>Down</strong> only when every vantage point fails the same minute, and <strong>Degraded</strong> when its best-vantage response time stays above the SLA threshold for {{.DegradedForMin}} consecutive minutes. Every event is committed to a public, signed, hash-chained <a href="/api/ledger">integrity ledger</a>, so this history is tamper-evident and independently verifiable. The same events are available as JSON from the <a href="/api/events">events API</a>.</p>
     </section>
 
     {{if .Incidents}}

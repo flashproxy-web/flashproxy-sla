@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>FlashProxy SLA — 100% Uptime Guarantee, Automatically Compensated</title>
-  <meta name="description" content="FlashProxy's Service Level Agreement: a 100% uptime guarantee with automatic, proportional compensation, independently verifiable via open-source monitoring and a public metrics database. Covers Datacenter, IPv6 Datacenter, Shared ISP USA, IPv6 Residential, and Shared ISP EU." />
+  <meta name="description" content="FlashProxy's Service Level Agreement: a 100% uptime guarantee with automatic, proportional compensation, independently verifiable via open-source monitoring and a public metrics database. Covers Datacenter, IPv6 Datacenter, Shared ISP USA, IPv6 Residential, Shared ISP EU, Residential, and Mobile." />
   <link rel="canonical" href="{{.SiteURL}}/sla" />
   <meta name="robots" content="index,follow,max-image-preview:large" />
   <meta name="theme-color" content="#0d1117" />
@@ -24,19 +24,21 @@
 
     <article class="sla">
       <p class="sla-sub"><strong>100% Uptime Guarantee</strong> · automatic compensation · independently verifiable. Current network status: <a href="/" class="plain">{{.OverallLabel}}</a> · {{.Updated}}.</p>
-      <p class="muted"><em>Version 2.1 · Governed by and incorporated into the <a href="https://flashproxy.com/terms">Terms of Service</a>.</em></p>
+      <p class="muted"><em>Version 2.2 · Governed by and incorporated into the <a href="https://flashproxy.com/terms">Terms of Service</a>.</em></p>
 
       <h2>Covered Products</h2>
       <p>This SLA applies to the following FlashProxy products, each available in a <strong>per-GB tier</strong> and a <strong>time-based "Unlimited" tier</strong>:</p>
       <table>
-        <tr><th>Product</th><th>Target response time</th></tr>
-        <tr><td>Datacenter</td><td>30 ms</td></tr>
-        <tr><td>IPv6 Datacenter</td><td>30 ms</td></tr>
-        <tr><td>Shared ISP USA</td><td>39 ms</td></tr>
-        <tr><td>IPv6 Residential</td><td>39 ms</td></tr>
-        <tr><td>Shared ISP EU <span class="muted">(launch phase)</span></td><td>39 ms</td></tr>
+        <tr><th>Product</th><th>Target response time</th><th>Degraded threshold</th></tr>
+        <tr><td>Datacenter</td><td>30 ms</td><td>50 ms</td></tr>
+        <tr><td>IPv6 Datacenter</td><td>30 ms</td><td>50 ms</td></tr>
+        <tr><td>Shared ISP USA</td><td>39 ms</td><td>50 ms</td></tr>
+        <tr><td>IPv6 Residential</td><td>39 ms</td><td>50 ms</td></tr>
+        <tr><td>Shared ISP EU <span class="muted">(launch phase)</span></td><td>39 ms</td><td>50 ms</td></tr>
+        <tr><td>Residential</td><td>1000 ms</td><td>1000 ms</td></tr>
+        <tr><td>Mobile</td><td>2000 ms</td><td>2000 ms</td></tr>
       </table>
-      <p>Other FlashProxy products (Residential, Residential Lite, Mobile, Unlimited Residential, Dedicated ISP) are <strong>not covered</strong> by this SLA.</p>
+      <p><strong>Only the products listed above are covered</strong>, each in both of its tiers. Any FlashProxy product not listed in this table is not covered by this SLA.</p>
 
       <h2>1. The Guarantee</h2>
       <p>FlashProxy guarantees <strong>100% availability</strong> for each covered product. <strong>Any</strong> qualifying downtime or service degradation results in <strong>automatic, proportional compensation</strong> — no claim or ticket required. There is no monthly downtime allowance: the bar is 100%, and compensation accrues from the first qualifying minute (subject to the plan-type thresholds and exclusions below). This SLA is measured and enforced per product, per calendar month, per affected customer.</p>
@@ -44,9 +46,13 @@
       <h2>2. Definitions &amp; Measurement</h2>
       <p>Availability is measured by FlashProxy's independent synthetic monitoring, which probes each covered product from <strong>multiple geographic vantage points at 1-minute granularity</strong> (US and EU; each product is measured from its geographically appropriate vantage). The live record and a <strong>rolling 13-month history</strong> are published at <a href="/" class="plain">status.flashproxy.com</a> and serve as the <strong>system of record</strong> for all SLA calculations (see §3 — this system and its data are fully public and integrity-protected).</p>
       <ul>
-        <li><strong>Available</strong> — the product successfully establishes upstream proxy connections (<code>CONNECT → 200</code>). This is the signal the Available/Down verdict is measured on.</li>
-        <li><strong>Degraded</strong> — the product is Available, but its <strong>average round-trip response time from its best (lowest-latency) vantage exceeds 50 ms for 5 consecutive minutes</strong>. It remains Degraded until that average recovers below 50 ms. Degraded time counts at <strong>½ weight</strong>.</li>
-        <li><strong>Down</strong> — the product is not Available from <strong>all measured vantage points simultaneously</strong>, for reasons within FlashProxy's reasonable control. A failure seen from only one vantage (e.g. a single region's network path to the product) is <em>not</em> Down — only a simultaneous failure across every vantage counts, since that isolates a fault in the proxy itself rather than one network path to it.</li>
+        <li><strong>Available</strong> — the product successfully establishes upstream proxy connections (<code>CONNECT → 200</code>) from a vantage point in that minute. This is the signal the Available/Down verdict is measured on. A vantage point is <em>available</em> in a minute when its connection checks in that minute meet the availability rule for the product (see <strong>Down</strong> below).</li>
+        <li><strong>Degraded</strong> — the product is Available, but its <strong>average round-trip response time from its best (lowest-latency) vantage exceeds the product's Degraded threshold (see Covered Products) for 5 consecutive minutes</strong>. It remains Degraded until that average recovers below the threshold. Degraded time counts at <strong>½ weight</strong>.</li>
+        <li><strong>Down</strong> — the product is not Available from <strong>all measured vantage points simultaneously</strong>, for reasons within FlashProxy's reasonable control. A failure seen from only one vantage (e.g. a single region's network path to the product) is <em>not</em> Down — only a simultaneous failure across every vantage counts, since that isolates a fault in the proxy itself rather than one network path to it.
+          <ul>
+            <li><strong>Per-vantage availability rule.</strong> <em>Standard products:</em> a vantage point is unavailable in a minute when fewer than 90% of its connection checks in that minute succeed. <em>Mobile:</em> a vantage point is unavailable in a minute when <strong>more than 50% of its connection checks in that minute fail</strong>; with 3 connection checks per minute, <strong>2 failed checks</strong> make a Mobile vantage point unavailable and 1 failed check does not.</li>
+          </ul>
+        </li>
         <li><strong>Impact Minutes</strong> = Down minutes + (½ × Degraded minutes), per product, per month.</li>
         <li><strong>Monthly Availability</strong> = (Total minutes − Down-equivalent Impact minutes) ÷ Total minutes × 100.</li>
       </ul>
@@ -103,7 +109,7 @@
       <p>Good-faith disputes are reviewed via <a href="mailto:contact@flashproxy.io">contact@flashproxy.io</a> within 30 days of issuance.</p>
 
       <h2>8. Performance Targets (Service-Level Objectives)</h2>
-      <p>The target response times under <strong>Covered Products</strong> are performance <em>objectives</em> and are not, in themselves, credit-bearing (latency and request success also depend on the customer's targets and network). The single credit-bearing <strong>"Degraded" trigger is the 50 ms best-vantage threshold defined in §2</strong>, applied uniformly across covered products. Shared ISP EU is in launch phase (Netherlands live, additional EU countries rolling out) and is measured from FlashProxy's EU vantage.</p>
+      <p>The target response times under <strong>Covered Products</strong> are performance <em>objectives</em> and are not, in themselves, credit-bearing (latency and request success also depend on the customer's targets and network). The credit-bearing <strong>"Degraded" trigger is the per-product threshold defined in the Covered Products table and §2</strong>, applied uniformly by product. Shared ISP EU is in launch phase (Netherlands live, additional EU countries rolling out) and is measured from FlashProxy's EU vantage.</p>
 
       <h2>9. General Terms</h2>
       <p>This SLA is the customer's sole and exclusive remedy for availability and performance shortfalls. Total compensation in any month will not exceed the limits stated in §5 and §6. FlashProxy may revise this SLA with at least 30 days' notice; the current version is always published at <a href="/sla" class="plain">status.flashproxy.com/sla</a>. Capitalized terms not defined here have the meaning given in the Terms of Service.</p>

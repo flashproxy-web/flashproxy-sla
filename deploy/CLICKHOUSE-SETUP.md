@@ -366,6 +366,7 @@ exist for upgrading a database created by an older version:
 | `001-add-integrity-ledger.sql` | ledger tables, `stream`/`seq`, UTC/TTL | Additive, online |
 | `002-add-incident-statements.sql` | `sla.incident_statements` + narrow writer | Additive, online |
 | `003-events-dedup-window.sql` | insert dedup window on `sla.events` | Setting only, online; run before deploying the sealed-batch worker |
+| `004-wipe-and-partition-by-month.sql` | monthly `PARTITION BY` on `probe_raw`, `events`, `probe_1m` | **Destructive, one-time** (live box, 2026-12-07): drops every measurement table. Never part of an upgrade; stop at 003. Refuses to run once `probe_raw` is partitioned |
 
 **Always migrate before deploying new binaries.** A current worker reads `sla.ledger` and
 writes `stream`/`seq` at startup, so it crash-loops against an un-migrated schema. Old

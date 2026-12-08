@@ -27,6 +27,7 @@ import (
 	"github.com/flashproxy/flashproxy-status/internal/chstore"
 	"github.com/flashproxy/flashproxy-status/internal/ledger"
 	"github.com/flashproxy/flashproxy-status/internal/model"
+	"github.com/flashproxy/flashproxy-status/internal/version"
 )
 
 func main() {
@@ -36,7 +37,9 @@ func main() {
 	pass := flag.String("pass", "", "ClickHouse password")
 	pubkeyB64 := flag.String("pubkey", "", "published Ed25519 public key (base64); if empty, checkpoint signatures are NOT verified")
 	chunkRows := flag.Int("chunk-rows", 200000, "rows per read (whole batches; the public profile caps one result at 1M rows)")
+	showVersion := version.Flag()
 	flag.Parse()
+	version.Exit("verify", *showVersion)
 	if *chURL == "" {
 		fmt.Fprintln(os.Stderr, "error: -ch is required")
 		os.Exit(2)

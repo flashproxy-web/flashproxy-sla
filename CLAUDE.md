@@ -289,6 +289,22 @@ yet.** Its HTML responses come back `cf-cache-status: DYNAMIC` even though the o
   may be on, none on = all rows. Filtering is client-side on each row's `data-pkg`. `?package=` is read
   by the JS and used only if it matches a chip; the server ignores it. Chips are sorted down first, then
   degraded (by whether the package has such an incident in the listed window), then the rest, by name.
+- **`/monthly/YYYY-MM`** (`cmd/website/monthly.go`): the current calendar month (UTC). Only the current
+  month has a page (the database keeps 400 days, partitioned by month; past months are not served yet). The URL
+  names the month, so a page never changes meaning when the month turns: afterwards the old month's
+  URL is a 404 and `/monthly` (the header link; a `302`, `no-cache`, query ignored, so old
+  `?month=previous` links land on the current month) points at the new one. Any other month,
+  malformed or not (or `/monthly/`, a trailing slash, a deeper path) is a 404 `no-store`. Same rows,
+  events and template parts as `/weekly` (`buildPeriod`/`buildRow`), with 8-hour blocks aligned to
+  00/08/16 UTC (84-93 per row); blocks not started yet are `Future` (outlined, "not yet"), never no data.
+  Minutes come from `slo.RollupPackagesRange` (same classification, DegradedForMin warm-up minutes
+  before the month cut, overview race rule while the month is open, its last minute included), fetched
+  one package group (short + alt) at a time because a month is ~1M minute rows. One background cache,
+  checked every minute: refreshed every 5 min and at once when the month turns (until then the new
+  month's page answers 503 "warming up"). One refresh has `monthlyFetchTimeout` (2 min) in all, each
+  query still capped by the ClickHouse client timeout; each success logs `monthly refresh YYYY-MM: N
+  packages, Xs`. Stale (older than 15 min) = warning line + `no-store`; otherwise `public, max-age=3600`.
+  The sitemap lists the current month's page. `weekly.js` lays out any number of blocks per row.
 
 ### Per-package configuration (`packages`)
 
@@ -402,6 +418,18 @@ and website users read statements with no grant change.
   builds). The ledger crypto is stdlib (`crypto/ed25519`,
   `crypto/sha256`) precisely to preserve this.
 
+## Versioning
+
+- The release version is `VERSION` at the repo root (semver; `internal/version` tests its format).
+  It is embedded by the root package (`version.go`, `//go:embed`, because embed cannot reach a parent
+  directory) and read through `internal/version` (`Version`, `Revision` from Go's build info, `String`,
+  `Flag`/`Exit` for `-version`). Every binary has `-version` and logs `version.String` at startup; the
+  website adds `version`/`revision` to `/api/meta` and a `v<VERSION>` footer link to the GitHub release
+  (template func `version`, registered in `parsePage`: parse page templates with `parsePage`, a bare
+  `template.ParseFiles` fails on the footer).
+- Releases are tagged and published on GitHub by the owner, by hand: bump `VERSION` in a PR, merge,
+  tag the merge commit `v<VERSION>`. Do not create tags or releases unasked.
+
 ## Deploy
 
 - **Current deployment: everything runs on the ClickHouse box from `/opt/flashproxy/sla`**,
@@ -411,6 +439,11 @@ and website users read statements with no grant change.
   nothing runs on AWS. Live configs are `/opt/flashproxy/sla/worker.json` and `website.json`;
   secrets are in root-only env files there (`.env`, `worker.env`, `website.env`, `ledger.env`)
   — never print, copy or commit them, and never put secrets in git.
+- **The website binary and `web/` are one unit: deploy and roll back both together.** Templates are
+  parsed at startup, so a mismatched pair stops the whole site, not one page: since 1.0.0 the shared
+  footer calls the `version` template func (an older binary cannot parse the new `web/`) and the binary
+  requires `monthly.html.tmpl` (it cannot start with an older `web/`). Keep the previous `web/` next to
+  the previous binary.
 - **Manual deploy:** `make build` in the repo, copy the binaries and `web/` to
   `/opt/flashproxy/sla`, restart the unit. Website checklist (do not run unasked):
   1. Build the website binary (`make website`).

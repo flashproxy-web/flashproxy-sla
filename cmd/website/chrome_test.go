@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/flashproxy/flashproxy-status/internal/chstore"
 	"github.com/flashproxy/flashproxy-status/internal/slo"
+	"github.com/flashproxy/flashproxy-status/internal/version"
 )
 
 // chromeServer is a server with every page template loaded the way main loads
@@ -42,6 +44,9 @@ func chromeServer(t *testing.T) *server {
 		pkgTmpl:    parsePage(web, "package.html.tmpl"),
 		weeklyTmpl: parsePage(web, "weekly.html.tmpl"),
 		weekly:     &weeklyCache{now: func() time.Time { return fetched }, val: &weeklyData{FetchedAt: fetched}},
+
+		monthlyTmpl: parsePage(web, "monthly.html.tmpl"),
+		monthly:     &weeklyCache{now: func() time.Time { return fetched }, val: &weeklyData{FetchedAt: fetched, MonthStart: monthStart(fetched).Unix()}},
 	}
 }
 
@@ -69,13 +74,14 @@ func TestPageChrome(t *testing.T) {
 		header     string // visible header text, minus the time
 		active     string // bracket link shown bold, "" for none
 	}{
-		{"main", "/", "FlashProxy SLA [ Weekly ] [ Incidents ] 100% uptime SLA updated", ""},
-		{"package", "/datacenter", "FlashProxy SLA / Datacenter [ Weekly ] [ Incidents ] 100% uptime SLA updated", ""},
-		{"sla", "/sla", "FlashProxy SLA / Service Level Agreement [ Weekly ] [ Incidents ] 100% uptime SLA updated", ""},
-		{"incidents", "/incidents", "FlashProxy SLA [ Weekly ] [ Incidents ] 100% uptime SLA updated", "incidents"},
-		{"weekly", "/weekly", "FlashProxy SLA [ Weekly ] [ Incidents ] 100% uptime SLA updated", "weekly"},
+		{"main", "/", "FlashProxy SLA [ Weekly ] [ Monthly ] [ Incidents ] 100% uptime SLA updated", ""},
+		{"package", "/datacenter", "FlashProxy SLA / Datacenter [ Weekly ] [ Monthly ] [ Incidents ] 100% uptime SLA updated", ""},
+		{"sla", "/sla", "FlashProxy SLA / Service Level Agreement [ Weekly ] [ Monthly ] [ Incidents ] 100% uptime SLA updated", ""},
+		{"incidents", "/incidents", "FlashProxy SLA [ Weekly ] [ Monthly ] [ Incidents ] 100% uptime SLA updated", "incidents"},
+		{"weekly", "/weekly", "FlashProxy SLA [ Weekly ] [ Monthly ] [ Incidents ] 100% uptime SLA updated", "weekly"},
+		{"monthly", "/monthly/2026-11", "FlashProxy SLA [ Weekly ] [ Monthly ] [ Incidents ] 100% uptime SLA updated", "monthly"},
 	}
-	const wantFooter = "synthetic probes · 100% Uptime SLA · every value on this page was recorded by this open-source app · source"
+	wantFooter := "synthetic probes · 100% Uptime SLA · every value on this page was recorded by this open-source app · source v" + version.Version()
 	var firstFooter string
 	for _, p := range pages {
 		t.Run(p.name, func(t *testing.T) {
@@ -92,7 +98,8 @@ func TestPageChrome(t *testing.T) {
 			}
 			header, footer := headers[0], footers[0]
 
-			// Footer: the same bytes on every page, with the two links.
+			// Footer: the same bytes on every page, with the three links (the last
+			// one is the release of the running version).
 			if firstFooter == "" {
 				firstFooter = footer
 			}
@@ -105,13 +112,14 @@ func TestPageChrome(t *testing.T) {
 			for _, link := range []string{
 				`<a href="/sla" class="plain">100% Uptime SLA</a>`,
 				`<a href="https://github.com/flashproxy-web/flashproxy-sla">source</a>`,
+				`<a href="https://github.com/flashproxy-web/flashproxy-sla/releases/tag/v` + version.Version() + `" class="plain">v` + version.Version() + `</a>`,
 			} {
 				if !strings.Contains(footer, link) {
 					t.Errorf("footer lacks %s", link)
 				}
 			}
-			if n := strings.Count(footer, "<a "); n != 2 {
-				t.Errorf("footer has %d links, want 2", n)
+			if n := strings.Count(footer, "<a "); n != 3 {
+				t.Errorf("footer has %d links, want 3", n)
 			}
 
 			// Header: one line of text, site name first, time last.
@@ -135,7 +143,7 @@ func TestPageChrome(t *testing.T) {
 				t.Errorf("header lacks the bold /sla link: %s", header)
 			}
 			// Bracket links: only the active page's is bold.
-			for _, l := range []struct{ key, label string }{{"weekly", "[ Weekly ]"}, {"incidents", "[ Incidents ]"}} {
+			for _, l := range []struct{ key, label string }{{"weekly", "[ Weekly ]"}, {"monthly", "[ Monthly ]"}, {"incidents", "[ Incidents ]"}} {
 				plain := `<a href="/` + l.key + `" class="plain">` + l.label + `</a>`
 				bold := `<a href="/` + l.key + `" class="plain bold" aria-current="page">` + l.label + `</a>`
 				want, not := plain, bold
@@ -174,7 +182,7 @@ func TestPageChrome(t *testing.T) {
 // No page keeps its own header or footer markup: each calls the shared
 // definitions once.
 func TestPagesUsePartials(t *testing.T) {
-	for _, f := range []string{"index", "package", "sla", "incidents", "weekly"} {
+	for _, f := range []string{"index", "package", "sla", "incidents", "weekly", "monthly"} {
 		b, err := os.ReadFile("../../web/" + f + ".html.tmpl")
 		if err != nil {
 			t.Fatal(err)
@@ -206,5 +214,38 @@ func TestPartialsNotServed(t *testing.T) {
 	s := chromeServer(t)
 	if w := wkGet(s, "/partials.html.tmpl"); w.Code != http.StatusNotFound {
 		t.Errorf("GET /partials.html.tmpl = %d, want 404", w.Code)
+	}
+}
+
+// /api/meta publishes the release version (and the revision, possibly empty).
+func TestMetaVersion(t *testing.T) {
+	w := wkGet(chromeServer(t), "/api/meta")
+	var m map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &m); err != nil || w.Code != http.StatusOK {
+		t.Fatalf("GET /api/meta = %d, %v", w.Code, err)
+	}
+	if m["version"] != version.Version() {
+		t.Errorf("version = %v, want %q", m["version"], version.Version())
+	}
+	if _, ok := m["revision"].(string); !ok {
+		t.Errorf("revision = %v, want a string", m["revision"])
+	}
+}
+
+// The weekly, monthly and incidents intros state the configured degraded run
+// length (5 when unset), like the package page.
+func TestDegradedForMinText(t *testing.T) {
+	for _, c := range []struct {
+		cfg  int
+		want string
+	}{{0, "for 5 consecutive minutes"}, {3, "for 3 consecutive minutes"}} {
+		s := chromeServer(t)
+		s.cfg.SLO.DegradedForMin = c.cfg
+		for _, path := range []string{"/weekly", "/monthly/2026-11", "/incidents", "/datacenter"} {
+			w := wkGet(s, path)
+			if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), c.want) {
+				t.Errorf("degraded_for_min %d: %s (%d) lacks %q", c.cfg, path, w.Code, c.want)
+			}
+		}
 	}
 }

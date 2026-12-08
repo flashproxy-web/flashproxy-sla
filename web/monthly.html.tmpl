@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>FlashProxy SLA - {{.Title}}</title>
+  <meta name="description" content="Availability of every FlashProxy product in {{.Title}} in 8-hour blocks, with the monthly uptime and the downtime and degradation events of the month." />
+  <link rel="canonical" href="{{.SiteURL}}{{.Canonical}}" />
+  <meta name="robots" content="index,follow,max-image-preview:large" />
+  <meta name="theme-color" content="#0d1117" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="FlashProxy SLA" />
+  <meta property="og:title" content="FlashProxy SLA - {{.Title}}" />
+  <meta property="og:description" content="Availability of every FlashProxy product in {{.Title}}, independently verifiable." />
+  <meta property="og:url" content="{{.SiteURL}}{{.Canonical}}" />
+  <link rel="stylesheet" href="/style.css" />
+  <script type="application/ld+json">{{.JSONLD}}</script>
+</head>
+<body>
+  <div class="wrap">
+    {{template "header" .}}
+
+    <section class="intro">
+      <p>Every product in {{.Title}} (UTC) so far, one block per 8 hours. A product is <strong>Down</strong> only when every vantage point fails the same minute, and <strong>Degraded</strong> when its best-vantage average response time stays above the product's threshold for {{.DegradedForMin}} consecutive minutes.</p>
+      <p>Data as of {{.AsOf}}{{if .WindowEnd}} (window ends {{.WindowEnd}}){{end}}.{{if .Stale}} <strong>Refresh is failing; showing the last good data.</strong>{{end}}{{if .OverallHasData}} All products: {{.Overall}} (pooled by minute, not an SLA figure).{{end}}</p>
+    </section>
+
+    <div class="legend wk-legend" aria-label="Block colours">
+      <span><i class="s-dn"></i>down</span>
+      <span><i class="s-deg"></i>degraded</span>
+      <span><i class="s-op"></i>operational</span>
+      <span><i class="s-nd"></i>no data</span>
+      <span>one block = 8 hours (00:00, 08:00, 16:00 UTC); segment heights = minutes in each state; grey = minutes without data; outlined = not yet</span>
+    </div>
+
+    {{if .Rows}}
+    <section class="wk">
+      {{$n := .Blocks}}
+      {{range .Rows}}
+      <div class="wk-row">
+        <div class="wk-head">
+          <a class="wk-name" href="/{{.Package}}">{{.Name}}</a>
+          <span class="wk-up">{{.Uptime}}</span>
+          {{if .HasData}}<span class="wk-cnt" title="{{.DownMin}} down, {{.DegradedMin}} degraded, {{.NoDataMin}} no data minutes">{{.DownEvents}} down, {{.DegradedEvents}} degraded</span>{{end}}
+        </div>
+        <div class="wk-bars" style="grid-template-columns:repeat({{$n}},1fr)" role="img" aria-label="Availability of {{.Name}}, {{$.Title}}, {{.Uptime}}">
+          {{range .Blocks}}{{if .Future}}<div class="wk-b fut" data-l="{{.Label}}" title="{{.Title}}"></div>{{else}}<div class="wk-b" data-l="{{.Label}}" title="{{.Title}}">{{if .Down}}<i class="s-dn" style="flex-grow:{{.Down}}"></i>{{end}}{{if .Deg}}<i class="s-deg" style="flex-grow:{{.Deg}}"></i>{{end}}{{if .Op}}<i class="s-op" style="flex-grow:{{.Op}}"></i>{{end}}{{if .NoData}}<i class="s-nd" style="flex-grow:{{.NoData}}"></i>{{end}}</div>{{end}}
+          {{end}}
+        </div>
+      </div>
+      {{end}}
+    </section>
+    {{end}}
+
+    {{if .Events}}
+    <section class="incidents">
+      {{range .Events}}
+      <div class="inc" data-status="{{.Severity}}">
+        <div class="inc-top">
+          <span class="inc-pkg">{{.Name}}</span>
+          <span class="comp-stat" data-status="{{.Severity}}">{{.SeverityLabel}}</span>
+        </div>
+        <div class="inc-bot">
+          <span class="inc-when">{{.Start}} &rarr; {{.End}} &middot; {{.Worst}}</span>
+          <span class="inc-dur">{{.Duration}}</span>
+        </div>
+      </div>
+      {{end}}
+    </section>
+    <p class="inc-note">{{.EventsTotal}} event{{if ne .EventsTotal 1}}s{{end}} in {{.Title}}{{if .EventsMore}} &middot; + {{.EventsMore}} more, see <a href="/incidents">past incidents</a>{{end}}</p>
+    {{else if .OverallHasData}}
+    <div class="banner" data-status="operational">
+      <span class="dot"></span>
+      <span class="banner-text">No SLA events in {{.Title}}.</span>
+    </div>
+    {{else}}
+    <div class="banner" data-status="no_data">
+      <span class="dot"></span>
+      <span class="banner-text">No data for {{.Title}}.</span>
+    </div>
+    {{end}}
+
+    <p class="inc-note">This page is rebuilt every 5 minutes and may be cached for up to an hour. Events here are cut at the edges of the month and can differ at those edges from <a href="/incidents">past incidents</a>, which covers the last 30 days and carries the official statements.</p>
+
+    {{template "footer" .}}
+  </div>
+  <script src="/bars.js"></script>
+  <script src="/weekly.js"></script>
+</body>
+</html>
