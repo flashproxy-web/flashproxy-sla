@@ -27,9 +27,16 @@
 --      (or one statement per HTTP request to the loopback admin endpoint; then send the
 --      guard SELECT first and stop if it fails: over HTTP nothing else stops the drops).
 --      clickhouse-client --multiquery stops at the guard's error; never add --ignore-error.
---   4. Start the workers. Each resumes an empty stream: seq 1, prev_hash = genesis.
+--   4. GATE: start the workers only once the completeness check at the end of this
+--      file has passed (with --multiquery, a run that reaches the end without an
+--      error has passed it; over HTTP, run it by hand). Each worker resumes an empty
+--      stream: seq 1, prev_hash = genesis.
 --      The monitor signs fresh checkpoints within checkpoint_every_sec.
 --   5. Run cmd/verify.
+--
+-- Stopped part-way (any error after the guard): do NOT re-run this file; the guard
+-- refuses once probe_raw is partitioned. Either create the missing objects from
+-- schema/clickhouse.sql and run the completeness check again, or roll back below.
 --
 -- Rollback: with the workers stopped again, restore the backup from step 2 over the
 -- recreated tables (--rm drops them first; name them so incident_statements is untouched):
@@ -155,6 +162,19 @@ SELECT
 FROM sla.probe_raw
 GROUP BY bucket, vantage, package, scenario;
 
--- Verify (expect PARTITION BY on probe_raw, events, probe_1m; every count 0 before
--- the workers start):
---   SELECT name, partition_key, total_rows FROM system.tables WHERE database = 'sla';
+-- Completeness check (the gate of step 4): fails unless every object exists with its
+-- new definition and probe_1m_mv feeds probe_1m from probe_raw. A run that stopped
+-- before the view would let workers write raw rows that never reach probe_1m, and
+-- cmd/verify (raw chain + checkpoints) would not notice.
+SELECT throwIf(
+      countIf(name = 'probe_raw'          AND engine = 'MergeTree'            AND partition_key = 'toYYYYMM(ts)')
+    + countIf(name = 'events'             AND engine = 'MergeTree'            AND partition_key = 'toYYYYMM(ts)')
+    + countIf(name = 'probe_1m'           AND engine = 'AggregatingMergeTree' AND partition_key = 'toYYYYMM(bucket)')
+    + countIf(name = 'ledger'             AND engine = 'MergeTree')
+    + countIf(name = 'ledger_checkpoints' AND engine = 'MergeTree')
+    + countIf(name = 'probe_1m_mv'        AND engine = 'MaterializedView'
+              AND create_table_query LIKE '%TO sla.probe_1m %'
+              AND create_table_query LIKE '%FROM sla.probe_raw %') != 6,
+    'migration 004 incomplete: do not start the workers (see header, step 4)')
+FROM system.tables
+WHERE database = 'sla';
