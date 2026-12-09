@@ -13,6 +13,13 @@ package main
 // same code as the overview and /weekly, fetching one package at a time (a month
 // is about a million minute rows). The month is cached and refreshed in the
 // background; requests never query.
+//
+// Each row's figure is the SLA's Monthly Availability (slo.MonthAvailability):
+// (T − I) / T with T = every minute of the month and I = Down + ½·Degraded, a
+// minute without data counting as available; while the month runs also the
+// figure so far, (E − I) / E, and the coverage. Figures are rounded down for
+// display and are not final until the month's end + slo.MonthFinalAfter. The
+// pooled "All products" line stays the minutes-with-data summary.
 
 import (
 	"context"
@@ -115,10 +122,15 @@ func (s *server) fetchMonth(start time.Time) func(context.Context) (*weeklyData,
 		}
 		log.Printf("monthly refresh %s: %d packages, %.1fs", start.UTC().Format(monthlyPathFmt), len(prs), time.Since(t0).Seconds())
 		rowOf := func(pr slo.PackageRollup, cfg Config) (weeklyRow, []weeklyEvent) {
-			return buildRow(pr, cfg, bucketMonth(pr.Bars, from, to, monthlyBlockMin), monthlyCurOpenEnd)
+			row, evs := buildRow(pr, cfg, bucketMonth(pr.Bars, from, to, monthlyBlockMin), monthlyCurOpenEnd)
+			ma := slo.MonthAvailabilityFromBars(pr.Bars, from, to, now)
+			row.Month = &ma
+			return row, evs
 		}
 		d := buildPeriod(prs, s.cfg, rowOf, monthlyMaxEvents)
 		d.MonthStart = from
+		ma := slo.MonthAvailabilityFromBars(nil, from, to, now)
+		d.MonthEnded, d.MonthFinal, d.MonthFinalAt = ma.Ended, ma.Final, ma.FinalAt
 		return d, nil
 	}
 }
@@ -163,6 +175,9 @@ type monthlyView struct {
 	JSONLD    template.JS
 
 	DegradedForMin int // degradedForMin, for the intro text
+
+	TotalMin int    // minutes in the month (T)
+	FinalAt  string // when the month's figures become final, "2027-01-01 06:00 UTC"
 }
 
 // handleMonthlyRedirect serves /monthly: a 302 to the current month, no-cache (it
@@ -194,7 +209,7 @@ func (s *server) handleMonthly(w http.ResponseWriter, r *http.Request) {
 	ld, _ := json.Marshal([]map[string]string{{
 		"@context": "https://schema.org", "@type": "WebPage",
 		"name": "FlashProxy SLA - " + title, "url": s.cfg.SiteURL + path,
-		"description": fmt.Sprintf("Availability of every FlashProxy product in %s in 8-hour blocks, with the monthly uptime and the downtime and degradation events of the month.", title),
+		"description": fmt.Sprintf("Availability of every FlashProxy product in %s in 8-hour blocks, with the monthly availability and the downtime and degradation events of the month.", title),
 	}})
 	blocks := 0
 	if len(d.Rows) > 0 {
@@ -209,6 +224,9 @@ func (s *server) handleMonthly(w http.ResponseWriter, r *http.Request) {
 		JSONLD:   template.JS(ld),
 
 		DegradedForMin: degradedForMin(s.cfg),
+
+		TotalMin: int((start.AddDate(0, 1, 0).Unix() - start.Unix()) / 60),
+		FinalAt:  time.Unix(d.MonthFinalAt, 0).UTC().Format(weeklyTimeFmt),
 	}
 	if d.WindowEnd != 0 {
 		v.WindowEnd = time.Unix(d.WindowEnd, 0).UTC().Format(weeklyTimeFmt)

@@ -153,7 +153,18 @@ Shared `internal/` packages:
   package is **Down only when ALL vantages are down that minute** (a single-vantage failure is
   NOT Down — it isolates one network path, not the proxy); **Degraded** = best-vantage
   **average round-trip response time (`ttfb_ms`)** > the package's Degraded threshold (`degraded_avg_ms`, 50, unless the package's `target_ms` in the `packages` list overrides it) for `degraded_for_min`
-  (5) **consecutive** minutes; Availability% = (withData − Down − ½·Degraded)/withData. The SLA
+  (5) **consecutive** minutes; Impact I = Down + ½·Degraded. **The SLA figure is the Monthly
+  Availability** (`MonthAvailability`, `MonthAvailabilityFromBars` in `internal/slo/month.go`):
+  (T − I)/T × 100 with T = EVERY minute of the calendar month, UTC (44,640 for December); a minute
+  without data counts as available (owner decision 2026-12-09; the monitoring is the evidence, no
+  manual entries). Threshold comparisons are exact on integers (`AvailabilityBelow`, `Below`:
+  `Impact2` = 2I is an integer; 99.9% of a 31-day month allows 44.64 impact minutes, so 44 down
+  minutes pass and 45 fail); display rounds DOWN (`FloorPct`, 3 decimals), never before a
+  comparison. A running month also has so-far (E − I)/E (E = minutes begun, current one included)
+  and coverage (monitored / E, or / T once ended); a month is final at its end + 6 h
+  (`MonthFinalAfter`). The rollups' `UptimePct` is a different, short-window display figure
+  (overview, `/weekly`, package pages): (withData − Down − ½·Degraded)/withData, rounded to 2
+  decimals; never compare it with an SLA threshold. The SLA
   *latency* metric is the response time (`MinutesSQL` selects `avg(ttfb_ms)`), NOT connect-ms;
   availability/Down is still based on connect `success`. The **package** verdict, bars, uptime,
   incidents and alerts are best-vantage (home) based: the latency-Degraded verdict reads only the
@@ -298,6 +309,12 @@ not cached; the ClickHouse hostname must never be). It caches by the origin head
   malformed or not (or `/monthly/`, a trailing slash, a deeper path) is a 404 `no-store`. Same rows,
   events and template parts as `/weekly` (`buildPeriod`/`buildRow`), with 8-hour blocks aligned to
   00/08/16 UTC (84-93 per row); blocks not started yet are `Future` (outlined, "not yet"), never no data.
+  Each row's figure is the SLA's Monthly Availability (`slo.MonthAvailabilityFromBars` over the
+  rollup's bars at the refresh time): the month figure (T − I)/T with "(not final)", plus "so far"
+  (E − I)/E while the month runs, the impact minutes and the coverage; the intro states the formula
+  and "Not final until <end + 6 h> UTC". The pooled "All products" line is the minutes-with-data
+  summary, labelled as such. The formula is also published in `/api/meta` (`availability`, next to
+  `slo`). Since only the current month is served, the ended/final wording is reachable only in tests.
   Minutes come from `slo.RollupPackagesRange` (same classification, DegradedForMin warm-up minutes
   before the month cut, overview race rule while the month is open, its last minute included), fetched
   one package group (short + alt) at a time because a month is ~1M minute rows. One background cache,

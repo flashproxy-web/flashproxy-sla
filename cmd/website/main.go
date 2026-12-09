@@ -616,7 +616,11 @@ func (s *server) handleMeta(w http.ResponseWriter, r *http.Request) {
 		"revision":          version.Revision(), // git commit of the build, "" when unknown
 		"public_clickhouse": s.cfg.PublicClickHouse,
 		"slo":               pub,
-		"packages":          pkgs,
+		// The SLA's Monthly Availability ((T − I) / T over every minute of the
+		// calendar month) and how /monthly shows it; the short windows use the
+		// minutes-with-data uptime instead.
+		"availability": slo.MonthAvailabilityDefinition,
+		"packages":     pkgs,
 		"integrity": map[string]any{
 			"pubkey":            s.cfg.LedgerPubKey,
 			"ledger_table":      "sla.ledger",

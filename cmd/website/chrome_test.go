@@ -230,6 +230,20 @@ func TestMetaVersion(t *testing.T) {
 	if _, ok := m["revision"].(string); !ok {
 		t.Errorf("revision = %v, want a string", m["revision"])
 	}
+	// The SLA's monthly formula is published next to the thresholds.
+	av, _ := m["availability"].(map[string]any)
+	if f, _ := av["monthly_availability"].(string); !strings.Contains(f, "(T - I) / T") {
+		t.Errorf("availability.monthly_availability = %v", av["monthly_availability"])
+	}
+	if f, _ := av["total_minutes"].(string); !strings.Contains(f, "count as available") {
+		t.Errorf("availability.total_minutes = %v", av["total_minutes"])
+	}
+	if av["final_after_hours"] != 6.0 {
+		t.Errorf("availability.final_after_hours = %v, want 6", av["final_after_hours"])
+	}
+	if _, ok := m["slo"].(map[string]any); !ok {
+		t.Errorf("slo block missing")
+	}
 }
 
 // The weekly, monthly and incidents intros state the configured degraded run

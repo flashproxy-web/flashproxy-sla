@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -226,6 +227,114 @@ func TestMonthlyBeganBefore(t *testing.T) {
 		ev := evs[0]
 		if ev.BeganBefore != c.before || strings.HasPrefix(ev.Start, "before ") != c.before || strings.HasPrefix(ev.Duration, "at least ") != c.before {
 			t.Errorf("prev %q: start %q duration %q began-before %v, want %v", c.prev, ev.Start, ev.Duration, ev.BeganBefore, c.before)
+		}
+	}
+}
+
+// monthDataServer is monthServer with a stand-in ClickHouse that has package
+// "isp" (one vantage) from Dec 7 00:00 for 10 minutes, the first 4 down.
+func monthDataServer(t *testing.T, now func() time.Time) *server {
+	t.Helper()
+	s := monthServer(t, now)
+	from := time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC).Unix()
+	ch := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query().Get("query")
+		if strings.Contains(q, "DISTINCT package") {
+			io.WriteString(w, `{"data":[{"package":"isp"}]}`)
+			return
+		}
+		var rows []string
+		for m := int64(0); m < 10; m++ {
+			succ := 100
+			if m < 4 {
+				succ = 0
+			}
+			rows = append(rows, fmt.Sprintf(`{"package":"isp","vantage":"v1","t":%d,"response_ms_avg":10,"success_pct":%d,"samples":3}`, from+m*60, succ))
+		}
+		fmt.Fprintf(w, `{"data":[%s]}`, strings.Join(rows, ","))
+	}))
+	t.Cleanup(ch.Close)
+	s.ch = chstore.New(ch.URL, "sla", "u", "p")
+	return s
+}
+
+// The running month shows the SLA's Monthly Availability over every minute of
+// the month (missing minutes available), the figure so far, the coverage and the
+// not-final label; the minutes-with-data uptime is not the row figure.
+func TestMonthlyAvailabilityRunning(t *testing.T) {
+	now := time.Date(2026, 12, 9, 12, 0, 30, 0, time.UTC)
+	s := monthDataServer(t, func() time.Time { return now })
+	s.refreshMonthly(context.Background())
+	d, ok := s.monthly.get()
+	if !ok || len(d.Rows) != 1 || d.Rows[0].Month == nil {
+		t.Fatalf("cached: %+v", d)
+	}
+	m := d.Rows[0].Month
+	elapsed := 8*1440 + 720 + 1
+	if m.TotalMin != 44640 || m.ElapsedMin != elapsed || m.MonitoredMin != 10 || m.DownMin != 4 || m.Impact2 != 8 || m.Final {
+		t.Fatalf("month = %+v", m)
+	}
+	if d.MonthEnded || d.MonthFinal || d.MonthFinalAt != mJan+6*3600 {
+		t.Errorf("ended %v final %v final at %d", d.MonthEnded, d.MonthFinal, d.MonthFinalAt)
+	}
+	// Minutes-with-data uptime of the same row: 60%, not shown as the figure.
+	if d.Rows[0].Uptime != "60.00%" {
+		t.Errorf("uptime over minutes with data = %q", d.Rows[0].Uptime)
+	}
+	body := wkGet(s, "/monthly/2026-12").Body.String()
+	for _, want := range []string{
+		`<span class="wk-up" title="Monthly Availability, (T &minus; I) / T: T = 44640 minutes, I = 4 down + &frac12; &times; 0 degraded minutes">99.991% (not final)</span>`,
+		"so far 99.967% &middot; 4 impact min (4 down, 0 degraded) &middot; coverage 0.0% of 12241 elapsed minutes",
+		"every minute of December 2026 (UTC, 44640 minutes)",
+		"a minute without monitoring data counts as available",
+		"The month is still running",
+		"<strong>Not final until 2027-01-01 06:00 UTC.</strong>",
+		`aria-label="Availability of ISP, December 2026, 99.991%"`,
+		"All products, monitored minutes only: 60.00% (pooled by minute, not an SLA figure)",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("/monthly/2026-12 lacks %q", want)
+		}
+	}
+	if strings.Contains(body, ">60.00%<") || strings.Contains(body, "ZgotmplZ") {
+		t.Errorf("/monthly/2026-12 shows the minutes-with-data uptime as the figure, or an escaping failure")
+	}
+}
+
+// An ended month (not reachable through the handler today, which serves only the
+// current month): no "so far", coverage over the month, final after end + 6 h.
+func TestMonthlyTemplateEnded(t *testing.T) {
+	s := monthServer(t, time.Now)
+	bars := wkBars(mDec, int((mJan-mDec)/60), "operational")
+	bars[0].Status = "down"
+	for _, c := range []struct {
+		now   time.Time
+		final bool
+		want  string
+	}{
+		{time.Unix(mJan, 0).Add(time.Hour), false, "<strong>Not final until 2027-01-01 06:00 UTC.</strong>"},
+		{time.Unix(mJan, 0).Add(6 * time.Hour), true, "These figures are final."},
+	} {
+		ma := slo.MonthAvailabilityFromBars(bars, mDec, mJan, c.now)
+		row := weeklyRow{Package: "isp", Name: "ISP", Month: &ma}
+		d := &weeklyData{Rows: []weeklyRow{row}, MonthStart: mDec, MonthEnded: ma.Ended, MonthFinal: ma.Final, MonthFinalAt: ma.FinalAt}
+		v := monthlyView{weeklyData: d, Title: "December 2026", TotalMin: ma.TotalMin, FinalAt: time.Unix(ma.FinalAt, 0).UTC().Format(weeklyTimeFmt)}
+		w := httptest.NewRecorder()
+		renderHTML(w, s.monthlyTmpl, v, weeklyCacheControl, "monthly")
+		body := w.Body.String()
+		if w.Code != http.StatusOK {
+			t.Fatalf("render: %d %s", w.Code, body)
+		}
+		for _, want := range []string{c.want, "coverage 100.0% of the month", "1 impact min (1 down, 0 degraded)", "Coverage is the share of the month"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("final %v: lacks %q", c.final, want)
+			}
+		}
+		if strings.Contains(body, "so far") || strings.Contains(body, "still running") {
+			t.Errorf("final %v: an ended month shows so-far text", c.final)
+		}
+		if c.final == strings.Contains(body, "(not final)") {
+			t.Errorf("final %v: row label (not final) present = %v", c.final, !c.final)
 		}
 	}
 }

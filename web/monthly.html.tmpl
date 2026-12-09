@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>FlashProxy SLA - {{.Title}}</title>
-  <meta name="description" content="Availability of every FlashProxy product in {{.Title}} in 8-hour blocks, with the monthly uptime and the downtime and degradation events of the month." />
+  <meta name="description" content="Availability of every FlashProxy product in {{.Title}} in 8-hour blocks, with the monthly availability and the downtime and degradation events of the month." />
   <link rel="canonical" href="{{.SiteURL}}{{.Canonical}}" />
   <meta name="robots" content="index,follow,max-image-preview:large" />
   <meta name="theme-color" content="#0d1117" />
@@ -22,8 +22,9 @@
     {{template "header" .}}
 
     <section class="intro">
-      <p>Every product in {{.Title}} (UTC) so far, one block per 8 hours. A product is <strong>Down</strong> only when every vantage point fails the same minute, and <strong>Degraded</strong> when its best-vantage average response time stays above the product's threshold for {{.DegradedForMin}} consecutive minutes.</p>
-      <p>Data as of {{.AsOf}}{{if .WindowEnd}} (window ends {{.WindowEnd}}){{end}}.{{if .Stale}} <strong>Refresh is failing; showing the last good data.</strong>{{end}}{{if .OverallHasData}} All products: {{.Overall}} (pooled by minute, not an SLA figure).{{end}}</p>
+      <p>Every product in {{.Title}} (UTC){{if not .MonthEnded}} so far{{end}}, one block per 8 hours. A product is <strong>Down</strong> only when every vantage point fails the same minute, and <strong>Degraded</strong> when its best-vantage average response time stays above the product's threshold for {{.DegradedForMin}} consecutive minutes.</p>
+      <p class="month-def"><strong>Monthly Availability</strong> = (Total minutes &minus; Impact minutes) &divide; Total minutes &times; 100, per product, where Total minutes is every minute of {{.Title}} (UTC, {{.TotalMin}} minutes), Impact minutes = Down minutes + &frac12; &times; Degraded minutes, and a minute without monitoring data counts as available. {{if .MonthEnded}}Coverage is the share of the month's minutes with monitoring data.{{else}}The month is still running: the large figure is the month as it stands (what it ends at if nothing else goes wrong; it can only go down), <em>so far</em> divides by the {{.Title}} minutes elapsed until the refresh instead, and coverage is the share of those elapsed minutes with monitoring data.{{end}} Figures are rounded down. {{if .MonthFinal}}These figures are final.{{else}}<strong>Not final until {{.FinalAt}}.</strong>{{end}}</p>
+      <p>Data as of {{.AsOf}}{{if .WindowEnd}} (window ends {{.WindowEnd}}){{end}}.{{if .Stale}} <strong>Refresh is failing; showing the last good data.</strong>{{end}}{{if .OverallHasData}} All products, monitored minutes only: {{.Overall}} (pooled by minute, not an SLA figure).{{end}}</p>
     </section>
 
     <div class="legend wk-legend" aria-label="Block colours">
@@ -41,10 +42,11 @@
       <div class="wk-row">
         <div class="wk-head">
           <a class="wk-name" href="/{{.Package}}">{{.Name}}</a>
-          <span class="wk-up">{{.Uptime}}</span>
+          {{with .Month}}<span class="wk-up" title="Monthly Availability, (T &minus; I) / T: T = {{.TotalMin}} minutes, I = {{.DownMin}} down + &frac12; &times; {{.DegradedMin}} degraded minutes">{{.PctText}}%{{if not $.MonthFinal}} (not final){{end}}</span>
+          <span class="wk-cnt">{{if not $.MonthEnded}}so far {{.SoFarText}}% &middot; {{end}}{{.ImpactMin}} impact min ({{.DownMin}} down, {{.DegradedMin}} degraded) &middot; coverage {{.CoverageText}}% of {{if $.MonthEnded}}the month{{else}}{{.ElapsedMin}} elapsed minutes{{end}}</span>{{end}}
           {{if .HasData}}<span class="wk-cnt" title="{{.DownMin}} down, {{.DegradedMin}} degraded, {{.NoDataMin}} no data minutes">{{.DownEvents}} down, {{.DegradedEvents}} degraded</span>{{end}}
         </div>
-        <div class="wk-bars" style="grid-template-columns:repeat({{$n}},1fr)" role="img" aria-label="Availability of {{.Name}}, {{$.Title}}, {{.Uptime}}">
+        <div class="wk-bars" style="grid-template-columns:repeat({{$n}},1fr)" role="img" aria-label="Availability of {{.Name}}, {{$.Title}}{{with .Month}}, {{.PctText}}%{{end}}">
           {{range .Blocks}}{{if .Future}}<div class="wk-b fut" data-l="{{.Label}}" title="{{.Title}}"></div>{{else}}<div class="wk-b" data-l="{{.Label}}" title="{{.Title}}">{{if .Down}}<i class="s-dn" style="flex-grow:{{.Down}}"></i>{{end}}{{if .Deg}}<i class="s-deg" style="flex-grow:{{.Deg}}"></i>{{end}}{{if .Op}}<i class="s-op" style="flex-grow:{{.Op}}"></i>{{end}}{{if .NoData}}<i class="s-nd" style="flex-grow:{{.NoData}}"></i>{{end}}</div>{{end}}
           {{end}}
         </div>

@@ -67,6 +67,9 @@ type weeklyRow struct {
 	OpMin, DegradedMin, DownMin, NoDataMin int
 	DownEvents, DegradedEvents             int
 	Blocks                                 []weeklyBlock
+	// Month is the SLA's Monthly Availability ((T − I) / T over every minute of
+	// the calendar month); /monthly only, nil on /weekly.
+	Month *slo.MonthAvailability
 }
 
 type weeklyEvent struct {
@@ -81,6 +84,9 @@ type weeklyEvent struct {
 type weeklyData struct {
 	FetchedAt              time.Time // time of the last successful refresh ("data as of")
 	MonthStart             int64     // /monthly: unix start of the month shown; 0 on /weekly
+	MonthEnded             bool      // /monthly: the month had ended at the refresh
+	MonthFinal             bool      // /monthly: the month was final (its end + slo.MonthFinalAfter) at the refresh
+	MonthFinalAt           int64     // /monthly: unix time the month's figures become final
 	WindowStart, WindowEnd int64
 	Overall                string // uptime pooled by minute over all packages with data
 	OverallHasData         bool
@@ -271,8 +277,10 @@ func buildRow(pr slo.PackageRollup, cfg Config, blocks []weeklyBlock, openEnd st
 	return row, events
 }
 
-// overallUptime pools the minutes of every package with data, using the same
-// formula as the per-package figure. It is a summary, not an SLA figure.
+// overallUptime pools the minutes of every package with data:
+// (withData − Down − ½·Degraded) / withData over the minutes with data only. It
+// is a summary, not an SLA figure (the SLA's Monthly Availability divides by every
+// minute of the month, see slo.MonthAvailability).
 func overallUptime(rows []weeklyRow) (string, bool) {
 	var withData, down, deg int
 	for _, r := range rows {
