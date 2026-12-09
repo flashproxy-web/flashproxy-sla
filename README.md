@@ -194,7 +194,8 @@ allowed); a worker config with a `packages` key refuses to start:
 - `alt` — the old live key, or `null`. The website merges alt-key rows into `short` per product,
   vantage and minute: the short-key row wins, else the alt row, never both. `alt == short` is a no-op;
   chains, duplicate alts, invalid alts and empty names stop the website and the worker at startup. The worker does not
-  merge yet (KAN-412), so rows still under an alt key keep the global threshold there.
+  merge (KAN-412); its thresholds are keyed by the stored probe name, so rows under an alt key still
+  get their own threshold, and its events and alerts use that stored name.
 - `name` — display text (cards, package page, incident chips and rows); absent = the short key.
 - `target_ms` — Degraded threshold in whole ms, minimum 1; absent or invalid falls back to
   `slo.degraded_avg_ms` (50).

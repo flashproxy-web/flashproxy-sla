@@ -321,12 +321,17 @@ yet.** Its HTML responses come back `cf-cache-status: DYNAMIC` even though the o
 - `target_ms` also sets the Discord adaptive gate's base per package (`alertgate` `PackageBase`, built
   in `cmd/worker` config load). Events, ledger, SLA credits and incidents use the same value through the
   same rollup (`SLO.ForPackage`); the card/page text uses `SLO.DegradedThresholdFor`.
-- **Alt merge (website only, `internal/slo` `MergeAlts`).** Per product, vantage and minute the
+- **Alt merge (website, `internal/slo` `MergeAlts`).** Per product, vantage and minute the
   short-key row wins; otherwise the alt-key row is used; never both. Identity pairs (`alt == short`,
   e.g. `mobile` in the examples; `isp` has `alt: null`) are no-ops. Chained aliases, an alt used by two entries, alts
   failing `pkgRe` and empty names stop the website and the worker at startup (`slo.CheckPackages`, called by both binaries; an empty name fails at parse in `Package.UnmarshalJSON`).
-  The worker does not merge yet: its thresholds key on the short key only, so rows still stored under
-  an alt key keep the global threshold until the worker moves to the real keys (KAN-412, linked to KAN-403).
+  Every website rollup (overview, package pages, `/sla`, weekly, monthly, incidents) goes through it.
+  The worker does not merge and does not need to while the probes write a single key per product: its
+  thresholds (`slo.package_degraded_ms`, `package_down_success_pct`) are keyed by the stored probe name,
+  so live rows under an alt key (`resi`, `lite`, `mobile`) get their own threshold in events and alerts.
+  What it lacks is the merge itself: its events and Discord alerts name the stored (alt) key, and once
+  probes start writing the short keys (KAN-412, linked to KAN-403) it would judge the old and new key as
+  two packages during the overlap. Give the worker the merge before moving the probes.
 - The example configs list nine products. Examples set `target_ms` 50 for the first five, 1000 for
   `residential` and `residential-lite`, 2000 for `mobile` and `mobile_usa`.
 - `config/worker.example.json` has example probe entries (`targets`) for residential, residential-lite,
@@ -346,11 +351,8 @@ yet.** Its HTML responses come back `cf-cache-status: DYNAMIC` even though the o
 
 ### Known gaps
 
-- No browser test has been run for the layout or the JavaScript; the card layout (chip wrap, split
-  bar, status alignment) has not been checked in a browser at 500 px.
-- The worker does not merge alt keys yet (KAN-412), see Per-package configuration.
-- The bar layout (device-pixel placement, centring and the moire fix) and the package-page card have not
-  been checked in a browser.
+- The worker does not merge alt keys (KAN-412); harmless while probes write one key per product, see
+  Per-package configuration.
 - The overview trim is per package: each package decides on its own newest minute, so one package may
   drop its newest block while another keeps it.
 - The live `/opt/flashproxy/sla` `website.json` and `worker.json` still need the `packages` list; they
