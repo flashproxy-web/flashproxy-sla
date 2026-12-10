@@ -479,6 +479,13 @@ and website users read statements with no grant change.
   un-migrated schema. (Old code is forward-compatible with the migrated schema, so migrate first
   is always safe.) Note: existing MergeTree sort keys can't be ALTERed (e.g. adding `vantage`),
   so the live table keeps its old `ORDER BY` — that's only a pruning optimization.
+- **The admin is kept off the tunnel by Cloudflare, not by ClickHouse.** A loopback `<networks>`
+  entry (`127.0.0.1` or `::1`) allows every address of the host, and cloudflared connects from
+  `127.0.0.1`, so the tunnel matches it (verified 2026-12-09). The boundary is the WAF custom rule
+  on `ch.flashproxy.com` (`deploy/CLICKHOUSE-SETUP.md` §7.1): only `X-ClickHouse-User` logins of
+  `flashproxy-status-public` and `flashproxy-status-statements` pass. A new user that must use the
+  tunnel, or a new hostname routed to this ClickHouse, needs the rule changed. Test it only with
+  fake passwords (§8 #4).
 - **The ClickHouse box fills up, and `system.*` is what fills it.** On 2026-08-14 the page
   went dark for hours: all three workers healthy, every insert rejected with
   `Code: 243 … NOT_ENOUGH_SPACE`. Probe data was only ~2 months old (nowhere near the 400-day

@@ -39,7 +39,7 @@ numbers are trustworthy, so preserve it:
 | `flashproxy-status-website` | `sla_reader` | SELECT on `sla.*` |
 | `flashproxy-status-public` | `sla_reader` | SELECT on `sla.*`, resource-capped, **password published** |
 | `flashproxy-status-statements` | `sla_statements_writer` | SELECT + INSERT on `sla.incident_statements` **only** |
-| `sla_admin` | — | everything, **loopback only**, never via the tunnel |
+| `sla_admin` | — | everything, **loopback only**; kept off the tunnel by the Cloudflare rule (§7.1), not by `<networks>` |
 
 ### Sizing
 
@@ -227,6 +227,14 @@ that are easy to skip and expensive to omit.
 Because `user_directories` points at this file, **only the users defined here exist** —
 there is no packaged `default` user to disable. Define exactly one admin, loopback-only.
 
+**Loopback is not a boundary against the tunnel.** ClickHouse does not compare a loopback
+`<networks>` entry (`127.0.0.1`, `::1`, anything in `127/8`) as an address: it allows every
+address of the host (`AllowedClientHosts`: a loopback entry sets `local_host`, matched with
+`getifaddrs()`). cloudflared runs on this box and connects from `127.0.0.1`, so every request
+through the tunnel matches the admin's loopback entry, and only the password stands between the
+internet and `sla_admin` (checked on the live box, 2026-12-09, ClickHouse 26.8). No `<networks>`
+value changes that. The boundary is the Cloudflare rule in §7.1.
+
 Generate a 32+ character password and its hash:
 
 ```bash
@@ -252,7 +260,8 @@ printf '%s' "$ADMIN_PW" | sha256sum       # take the hex, no trailing dash
         <sla_admin>
             <password_sha256_hex>__PASTE_THE_SHA256_HEX__</password_sha256_hex>
             <access_management>1</access_management>
-            <!-- Loopback only: the admin must never be reachable through the tunnel. -->
+            <!-- Loopback = any address of this host, the tunnel's 127.0.0.1 included.
+                 The Cloudflare rule (7.1) keeps the admin off the tunnel. -->
             <networks>
                 <ip>127.0.0.1</ip>
                 <ip>::1</ip>
@@ -432,6 +441,41 @@ systemctl enable --now cloudflared
 systemctl status cloudflared --no-pager
 ```
 
+### 7.1 Cloudflare rule: only the tunnel's own users get through
+
+Add this **before** the route goes live. One WAF custom rule on the zone, action **Block**:
+
+```
+(http.host eq "ch.flashproxy.com")
+and not (http.request.uri.path eq "/ping")
+and (
+  len(http.request.headers["x-clickhouse-user"]) eq 0
+  or not all(http.request.headers["x-clickhouse-user"][*] in
+             {"flashproxy-status-public" "flashproxy-status-statements"})
+  or len(http.request.headers["x-clickhouse-ssl-certificate-auth"]) gt 0
+)
+```
+
+Through the tunnel only `X-ClickHouse-User`/`X-ClickHouse-Key` logins pass, and only for the listed
+users. List exactly the users that connect through the tunnel: on the live box the public reader and
+the statements writer of `flash-staff-dash`; the worker and the website there connect locally or over
+Nebula. If your workers write through the tunnel (the diagram in §0), add `flashproxy-status-worker`.
+
+Why the header alone is enough: when an `X-ClickHouse-User`/`-Key` header is present, ClickHouse
+(26.8, `authenticateUserByHTTP.cpp`) refuses a request that also carries `?user=`/`?password=`
+(it decodes them itself, so `?us%65r=` counts) or an `Authorization` header ("not allowed to use
+X-ClickHouse HTTP headers and other authentication methods simultaneously"). The login is read
+from the URL and the headers only, never from the body, so Cloudflare sees all of it.
+Comparison is exact: an empty name, a second header with another name, or any unlisted user is
+blocked. Passwords are still checked by ClickHouse.
+
+What it costs: `Basic` (`curl -u`, most JDBC/DBeaver setups) and `?user=` logins through the tunnel
+are blocked, and so is ClickHouse's `/play` page. Everything this repo ships (`chstore`,
+`cmd/verify`, the example on `/sla`) uses the headers.
+
+Keep it in step: a new user that must use the tunnel goes into the list, and **any new hostname
+routed to this ClickHouse needs the same rule** (the rule matches `http.host`).
+
 ---
 
 ## 8. Verification — do this before announcing the endpoint
@@ -441,33 +485,43 @@ stop and fix, not proceed.
 
 ```bash
 CH=https://ch.flashproxy.com
-PUB='-u flashproxy-status-public:flashproxy-public-ro'
+PUB=(-H 'X-ClickHouse-User: flashproxy-status-public' -H 'X-ClickHouse-Key: flashproxy-public-ro')
 
 # 1. reachable
-curl -sS $PUB "$CH/?query=SELECT%201"                       # -> 1
+curl -sS "${PUB[@]}" "$CH/?query=SELECT%201"                 # -> 1
 
 # 2. public user CANNOT write
-curl -sS $PUB "$CH/" --data-binary "INSERT INTO sla.events (type,message) VALUES ('x','x')"
+curl -sS "${PUB[@]}" "$CH/" --data-binary "INSERT INTO sla.events (type,message) VALUES ('x','x')"
 #    -> must FAIL (readonly)
 
 # 3. public user CANNOT read system tables
-curl -sS $PUB "$CH/?query=SELECT%20count()%20FROM%20system.query_log"   # -> must FAIL
-curl -sS $PUB "$CH/?query=SELECT%20*%20FROM%20system.users"             # -> must FAIL
+curl -sS "${PUB[@]}" "$CH/?query=SELECT%20count()%20FROM%20system.query_log"   # -> must FAIL
+curl -sS "${PUB[@]}" "$CH/?query=SELECT%20*%20FROM%20system.users"             # -> must FAIL
 
-# 4. admin is NOT reachable through the tunnel
-curl -sS -u "sla_admin:$ADMIN_PW" "$CH/?query=SELECT%201"    # -> must FAIL
+# 4. admin is NOT reachable through the tunnel (§7.1). Use a FAKE password: never send the
+#    real one through Cloudflare. Each must be Cloudflare's 403 page, not ClickHouse's
+#    "Code: 516 ... Authentication failed" (a 516 means the request reached ClickHouse).
+curl -sS -H 'X-ClickHouse-User: sla_admin' -H 'X-ClickHouse-Key: x' "$CH/" -d 'SELECT 1'
+curl -sS "$CH/?user=sla_admin&password=x" -d 'SELECT 1'
+curl -sS "$CH/?us%65r=sla_admin&password=x" -d 'SELECT 1'
+curl -sS -u sla_admin:x "$CH/" -d 'SELECT 1'
+curl -sS "$CH/" -d 'SELECT 1'                                 # no login at all
+#    and these reach ClickHouse but must be refused there (516, mixed authentication):
+curl -sS "${PUB[@]}" "$CH/?user=sla_admin&password=x" -d 'SELECT 1'
+curl -sS "${PUB[@]}" -u sla_admin:x "$CH/" -d 'SELECT 1'
 
-# 5. worker user CAN write
-curl -sS -u "flashproxy-status-worker:$SLA_WORKER_PASSWORD" "$CH/" \
+# 5. worker user CAN write (only if workers write through the tunnel, see §7.1)
+curl -sS -H 'X-ClickHouse-User: flashproxy-status-worker' -H "X-ClickHouse-Key: $SLA_WORKER_PASSWORD" "$CH/" \
   --data-binary "INSERT INTO sla.events (type,message) VALUES ('deploy','ch bootstrap')"
 
 # 6. ledger present, server is UTC
-curl -sS $PUB "$CH/?query=SELECT%20count()%20FROM%20sla.ledger"
-curl -sS $PUB "$CH/?query=SELECT%20timezone()"               # -> UTC
+curl -sS "${PUB[@]}" "$CH/?query=SELECT%20count()%20FROM%20sla.ledger"
+curl -sS "${PUB[@]}" "$CH/?query=SELECT%20timezone()"        # -> UTC
 ```
 
 If #3 succeeds, `select_from_system_db_requires_grant` is not in effect — do not expose
-the tunnel until it is.
+the tunnel until it is. If any #4 request reaches ClickHouse as `sla_admin` (a 516 from
+the first five, or a `1`), the §7.1 rule is missing or wrong: fix it before going on.
 
 ---
 

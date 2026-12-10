@@ -52,7 +52,9 @@ the wrong PID (the proxy) was killed while chasing the port conflict. Do NOT rep
      ```
    - In `users.xml`, ONE admin user `sla_admin` with a **strong 32+ char random password**,
      `<access_management>1</access_management>`, and `<networks><ip>::1</ip><ip>127.0.0.1</ip></networks>`
-     so the admin is reachable only locally.
+     so the admin is reachable only locally. That does NOT keep it off the tunnel: ClickHouse
+     treats any loopback entry as "every address of this host", and cloudflared connects from
+     127.0.0.1. The Cloudflare rule in step 6 is what keeps the admin off the tunnel.
    - **Pin the server timezone to UTC** (the app writes naive-UTC timestamps and
      compares them against `now()`): `<timezone>UTC</timezone>`.
    - **Lock down system tables** so the published reader can't read `system.query_log`
@@ -93,10 +95,13 @@ the wrong PID (the proxy) was killed while chasing the port conflict. Do NOT rep
    ```
    Run cloudflared as a service. (This is the only thing that makes CH reachable — no
    inbound firewall ports, TLS handled by Cloudflare, origin IP hidden.)
+   Before the route goes live, add the WAF custom rule from `deploy/CLICKHOUSE-SETUP.md` §7.1
+   (Block unless `X-ClickHouse-User` is one of the users that use the tunnel).
 7. End-to-end verification (from any machine):
    - `curl https://ch.flashproxy.com/ -H 'X-ClickHouse-User: flashproxy-status-public' -H 'X-ClickHouse-Key: <public-pw>' -d 'SELECT 1'` → `1`
    - public user INSERT must FAIL; worker user INSERT must SUCCEED; admin must be
-     unreachable via the tunnel (only on loopback).
+     unreachable via the tunnel: with a FAKE password, `X-ClickHouse-User: sla_admin`, `?user=sla_admin`
+     and `-u sla_admin:x` must each get Cloudflare's 403, not a ClickHouse 516 (§8 #4 of the guide).
    - public user reading **system tables must FAIL**: `... -d 'SELECT * FROM system.users'`
      and `... -d 'SELECT count() FROM system.query_log'` must both be denied. If either
      succeeds, the `select_from_system_db_requires_grant` flag (step 3) is not in effect —
@@ -119,4 +124,4 @@ used to live here drifted out of date):
 - `HTTP_PORT`, `NATIVE_PORT`, and confirmation they're in `ip_local_reserved_ports`
 - The three users + passwords: **worker** (write, PRIVATE), **website** (read, PRIVATE),
   **public** (read, PUBLISHABLE on the status page)
-- Confirmation: public cannot INSERT, worker can; admin only on loopback.
+- Confirmation: public cannot INSERT, worker can; admin blocked at Cloudflare (§7.1 rule in place).
