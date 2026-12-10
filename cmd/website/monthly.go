@@ -125,7 +125,7 @@ func (s *server) fetchMonth(start time.Time) func(context.Context) (*weeklyData,
 		}
 		log.Printf("monthly refresh %s: %d packages, %.1fs", start.UTC().Format(monthlyPathFmt), len(prs), time.Since(t0).Seconds())
 		rowOf := func(pr slo.PackageRollup, cfg Config) (weeklyRow, []weeklyEvent) {
-			row, evs := buildRow(pr, cfg, bucketMonth(pr.Bars, from, to, monthlyBlockMin), monthlyCurOpenEnd)
+			row, evs := buildRow(pr, cfg, bucketMonth(pr.Bars, from, to, monthlyBlockMin), monthOpenEnd(to, now))
 			ma := slo.MonthAvailabilityFromBars(pr.Bars, from, to, now)
 			row.Month = &ma
 			return row, evs
@@ -143,6 +143,17 @@ func (s *server) fetchMonth(start time.Time) func(context.Context) (*weeklyData,
 		d.MonthEnded, d.MonthFinal, d.MonthFinalAt = ma.Ended, ma.Final, ma.FinalAt
 		return d, nil
 	}
+}
+
+// monthOpenEnd is the End text of an event that reaches a month's newest minute:
+// still going on while the month runs; once it ended, the month's end (the event
+// is cut there: its minutes after it belong to the next month's page, and whether
+// it went on is not known from this month's data).
+func monthOpenEnd(to int64, now time.Time) string {
+	if now.Unix() < to {
+		return monthlyCurOpenEnd
+	}
+	return time.Unix(to, 0).UTC().Format(weeklyTimeFmt) + " (month end)"
 }
 
 // monthDue reports whether the cache needs a refresh: nothing cached, another

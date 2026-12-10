@@ -698,3 +698,21 @@ func TestMonthlyEndedListsAllEvents(t *testing.T) {
 		t.Errorf("October: footer note")
 	}
 }
+
+// An event reaching the newest minute is ongoing while the month runs, and ends
+// at the month's end once it ended.
+func TestMonthOpenEnd(t *testing.T) {
+	if got := monthOpenEnd(mJan, time.Unix(mJan-1, 0)); got != "ongoing at data end" {
+		t.Errorf("running: %q", got)
+	}
+	if got := monthOpenEnd(mJan, time.Unix(mJan, 0)); got != "2027-01-01 00:00 UTC (month end)" {
+		t.Errorf("ended: %q", got)
+	}
+	// Through the page: an outage over the month's last 20 minutes.
+	bars := wkBars(mDec, int((mJan-mDec)/60), "operational")
+	wkSet(bars, len(bars)-20, len(bars), "down", 0)
+	_, evs := buildRow(slo.PackageRollup{Package: "isp", Bars: bars}, Config{}, bucketMonth(bars, mDec, mJan, monthlyBlockMin), monthOpenEnd(mJan, time.Unix(mJan+3600, 0)))
+	if len(evs) != 1 || evs[0].End != "2027-01-01 00:00 UTC (month end)" || evs[0].Duration != "20m" {
+		t.Errorf("events %+v", evs)
+	}
+}
