@@ -89,6 +89,9 @@ func rangeGroups(have []string, pkgs []Package) [][]string {
 // first minute. Minutes are fetched one package group at a time (a short key with
 // its alt key), which bounds the memory a month of rows takes. Every short key of
 // pkgs is returned, without data as no_data bars; other packages only with rows.
+//
+// The rollups' UptimePct is over the minutes with data only; for a calendar month
+// the SLA figure is MonthAvailabilityFromBars over the same Bars.
 func RollupPackagesRange(ctx context.Context, ch *chstore.Client, db string, from, to int64, now time.Time, s SLO, pkgs []Package) ([]PackageRollup, error) {
 	s = s.withDefaults()
 	from -= from % 60

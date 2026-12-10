@@ -17,7 +17,16 @@
 //     threshold is met are not yet Degraded ("for N consecutive
 //     minutes" is a trigger, evaluated non-retroactively).
 //   - Impact     : Down minutes + ½ × Degraded minutes (½-weight).
-//   - Availability% = (minutes_with_data − Impact) / minutes_with_data × 100.
+//   - Monthly Availability% (the SLA figure) = (T − Impact) / T × 100, T = EVERY
+//     minute of the calendar month (UTC); a minute without data counts as
+//     available. See MonthAvailability (month.go).
+//
+// The Monthly Availability is the only percentage the website shows (the current
+// month's on the cards, package pages and /weekly). The UptimePct of a rollup is
+// a different, short-window figure, (minutes_with_data − Impact) /
+// minutes_with_data × 100, rounded to 2 decimals, kept only as /api/overview's
+// uptime_pct; it is not the SLA's monthly figure and must not be compared with
+// an SLA threshold.
 //
 // RollupPackages()/Fetch are the authoritative cross-vantage path; rollupSeries/
 // Rollup/Evaluator are the per-vantage building blocks they reduce, and Eval is the
@@ -407,7 +416,8 @@ type Bar struct {
 }
 
 // VantageRollup is one (package, vantage) over the window: classified bars, the
-// current status, and the ½-weight availability%.
+// current status, and the ½-weight uptime% over the minutes with data (a display
+// figure, not the SLA's monthly figure; see MonthAvailability).
 type VantageRollup struct {
 	Vantage   string
 	Current   Status
@@ -417,8 +427,9 @@ type VantageRollup struct {
 
 // rollupSeries classifies one (package, vantage) minute series over the grid with
 // the consecutive-degraded rule, computing the bars, current status (verdict at the
-// most recent data minute, or no_data if stale), and Availability% (Impact = Down +
-// ½·Degraded; uptime = (withData − Impact) / withData × 100).
+// most recent data minute, or no_data if stale), and the uptime over the minutes
+// with data (Impact = Down + ½·Degraded; uptime = (withData − Impact) / withData ×
+// 100; not the SLA's monthly figure, see MonthAvailability).
 func rollupSeries(byMinute map[int64]Minute, grid []int64, now int64, s SLO) VantageRollup {
 	s = s.withDefaults()
 	ev := NewEvaluator(s)
@@ -549,7 +560,7 @@ type PackageRollup struct {
 	SuccessPct    float64
 	Samples       uint64
 	AgeSeconds    int64
-	UptimePct     float64
+	UptimePct     float64 // over the minutes with data (display; not the SLA monthly figure, see MonthAvailability)
 	Bars          []Bar
 	Vantages      []VantageRollup
 	// PrevStatus is the classified status of the minute just before Bars, when a
@@ -832,7 +843,8 @@ func barsHaveData(bars []Bar) bool {
 
 // summarizeBars recomputes, from classified bars alone, what rollupSeries derives
 // while classifying: the current status (verdict at the most recent data minute, or
-// no_data if stale) and Availability% ((withData − Down − ½·Degraded) / withData).
+// no_data if stale) and the uptime over the minutes with data ((withData − Down −
+// ½·Degraded) / withData; not the SLA's monthly figure, see MonthAvailability).
 // A bar has data exactly when its status is not no_data.
 func summarizeBars(bars []Bar, now int64, s SLO) (Status, float64) {
 	var withData, down, deg int

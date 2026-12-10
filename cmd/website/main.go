@@ -153,7 +153,8 @@ type server struct {
 	weekly     *weeklyCache
 	weeklyTmpl *template.Template
 
-	monthly     *weeklyCache // /monthly/YYYY-MM: the current month
+	monthly     *weeklyCache  // /monthly/YYYY-MM: the current month
+	past        *monthArchive // /monthly/YYYY-MM: the months before it (nil = none)
 	monthlyTmpl *template.Template
 
 	readyMu sync.Mutex
@@ -180,6 +181,7 @@ func main() {
 		weeklyTmpl: parsePage(cfg.WebDir, "weekly.html.tmpl"),
 
 		monthly:     newMonthlyCache(time.Now),
+		past:        newMonthArchive(),
 		monthlyTmpl: parsePage(cfg.WebDir, "monthly.html.tmpl"),
 	}
 	s.startWeekly(context.Background()) // no graceful shutdown: ends with the process
@@ -410,17 +412,20 @@ func (s *server) handleStatus(w http.ResponseWriter, r *http.Request) {
 
 // component is one package: headline from its best vantage + the per-vantage detail.
 type component struct {
-	Package        string        `json:"package"`
-	DisplayName    string        `json:"display_name"` // name to show; equals Package when unmapped
-	Status         string        `json:"status"`
-	DefaultVantage string        `json:"default_vantage"`
-	ResponseMsAvg  float64       `json:"response_ms_avg"`
-	SuccessPct     float64       `json:"success_pct"`
-	Samples        uint64        `json:"samples"`
-	UptimePct      float64       `json:"uptime_pct"`
-	DegradedMs     float64       `json:"degraded_ms"` // effective Degraded threshold (display)
-	Bars           []slo.Bar     `json:"bars"`
-	Vantages       []vantageView `json:"vantages"`
+	Package        string  `json:"package"`
+	DisplayName    string  `json:"display_name"` // name to show; equals Package when unmapped
+	Status         string  `json:"status"`
+	DefaultVantage string  `json:"default_vantage"`
+	ResponseMsAvg  float64 `json:"response_ms_avg"`
+	SuccessPct     float64 `json:"success_pct"`
+	Samples        uint64  `json:"samples"`
+	UptimePct      float64 `json:"uptime_pct"`  // the window's minutes with data only; not shown, not the SLA figure
+	DegradedMs     float64 `json:"degraded_ms"` // effective Degraded threshold (display)
+	// Month is the SLA figure shown on the card: the current month's (T − I) / T
+	// (monthFigure), absent while there is none.
+	Month    *monthFigureView `json:"month,omitempty"`
+	Bars     []slo.Bar        `json:"bars"`
+	Vantages []vantageView    `json:"vantages"`
 }
 
 type vantageView struct {
@@ -452,6 +457,8 @@ func (s *server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	}
 	comps := make([]component, 0, len(prs))
 	statuses := make([]string, 0, len(prs))
+	now := s.monthly.clock()
+	snap, _ := s.monthly.get() // one snapshot for every card's month figure
 	for _, pr := range prs {
 		views := make([]vantageView, len(pr.Vantages))
 		for i, vr := range pr.Vantages {
@@ -469,6 +476,9 @@ func (s *server) handleOverview(w http.ResponseWriter, r *http.Request) {
 			Samples: pr.Samples, UptimePct: pr.UptimePct, Bars: pr.Bars, Vantages: views,
 			DegradedMs: s.cfg.SLO.DegradedThresholdFor(pr.Package),
 		})
+		if m, ok := monthFigure(snap, pr.Package, pr.Bars, now); ok {
+			comps[len(comps)-1].Month = newMonthFigureView(m)
+		}
 		statuses = append(statuses, pr.Status)
 	}
 	status, label := slo.Overall(statuses)
@@ -616,7 +626,11 @@ func (s *server) handleMeta(w http.ResponseWriter, r *http.Request) {
 		"revision":          version.Revision(), // git commit of the build, "" when unknown
 		"public_clickhouse": s.cfg.PublicClickHouse,
 		"slo":               pub,
-		"packages":          pkgs,
+		// The SLA's Monthly Availability ((T − I) / T over every minute of the
+		// calendar month) and how /monthly shows it; the short windows use the
+		// minutes-with-data uptime instead.
+		"availability": slo.MonthAvailabilityDefinition,
+		"packages":     pkgs,
 		"integrity": map[string]any{
 			"pubkey":            s.cfg.LedgerPubKey,
 			"ledger_table":      "sla.ledger",
@@ -1215,9 +1229,23 @@ func (s *server) handleSitemap(w http.ResponseWriter, r *http.Request) {
   <url><loc>%s/sla</loc><lastmod>%s</lastmod><changefreq>monthly</changefreq><priority>0.9</priority></url>
   <url><loc>%s/incidents</loc><lastmod>%s</lastmod><changefreq>hourly</changefreq><priority>0.7</priority></url>
   <url><loc>%s/weekly</loc><lastmod>%s</lastmod><changefreq>hourly</changefreq><priority>0.6</priority></url>
-  <url><loc>%s%s</loc><lastmod>%s</lastmod><changefreq>hourly</changefreq><priority>0.6</priority></url>
-</urlset>
-`, s.cfg.SiteURL, today, s.cfg.SiteURL, today, s.cfg.SiteURL, today, s.cfg.SiteURL, today, s.cfg.SiteURL, monthPath(monthStart(s.monthly.clock())), today)
+%s</urlset>
+`, s.cfg.SiteURL, today, s.cfg.SiteURL, today, s.cfg.SiteURL, today, s.cfg.SiteURL, today, s.monthlySitemap(today))
+}
+
+// monthlySitemap lists every month page served, newest first: the current month
+// changes hourly, past months at most until they are final.
+func (s *server) monthlySitemap(today string) string {
+	lo, cur, _ := s.monthRange(s.monthly.clock())
+	var b strings.Builder
+	for m := cur; !m.Before(lo); m = m.AddDate(0, -1, 0) {
+		freq, prio := "hourly", "0.6"
+		if !m.Equal(cur) {
+			freq, prio = "monthly", "0.4"
+		}
+		fmt.Fprintf(&b, "  <url><loc>%s%s</loc><lastmod>%s</lastmod><changefreq>%s</changefreq><priority>%s</priority></url>\n", s.cfg.SiteURL, monthPath(m), today, freq, prio)
+	}
+	return b.String()
 }
 
 func (s *server) handleLLMs(w http.ResponseWriter, r *http.Request) {

@@ -172,6 +172,8 @@ a.comp-name:focus-visible::after { outline: 2px solid var(--ink); outline-offset
 .bars + .comp-bot { margin-top: 0; }
 .comp-bot .mid { text-align: center; flex: 1; }
 .comp-bot .right { text-align: right; white-space: nowrap; }
+/* the month figure links to /monthly: above the card's stretched link */
+.comp-bot .right a { position: relative; z-index: 1; }
 
 /* legend */
 .legend {
@@ -346,6 +348,9 @@ a.plain:hover { text-decoration: underline; }
 .wk-up { margin-left: auto; font-weight: 600; }
 /* always on its own line under the name and uptime, whatever the name length */
 .wk-cnt { flex-basis: 100%; color: var(--muted); font-size: 11px; }
+.mnav { font-size: 12px; margin: 10px 0 0; white-space: nowrap; overflow-x: auto; }
+.mnav .bold { font-weight: 600; }
+.mnav .off { color: var(--muted); opacity: .5; }
 .wk-bars { display: grid; grid-template-columns: repeat(84, 1fr); gap: 2px; height: 28px; }
 .wk-b { display: flex; flex-direction: column-reverse; min-width: 0; }
 .wk-b i { flex: 0 1 0; min-height: 2px; }

@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>FlashProxy SLA - Last 7 Days</title>
-  <meta name="description" content="Availability of every FlashProxy product over the last 7 days in 2-hour blocks, with the 7-day uptime and the downtime and degradation events of the week." />
+  <meta name="description" content="Availability of every FlashProxy product over the last 7 days in 2-hour blocks, with each product's monthly availability and the downtime and degradation events of the week." />
   <link rel="canonical" href="{{.SiteURL}}/weekly" />
   <meta name="robots" content="index,follow,max-image-preview:large" />
   <meta name="theme-color" content="#0d1117" />
@@ -23,7 +23,8 @@
 
     <section class="intro">
       <p>Every product over the last 7 days, one block per 2 hours. A product is <strong>Down</strong> only when every vantage point fails the same minute, and <strong>Degraded</strong> when its best-vantage average response time stays above the product's threshold for {{.DegradedForMin}} consecutive minutes.</p>
-      <p>Data as of {{.AsOf}}{{if .WindowEnd}} (window ends {{.WindowEnd}}){{end}}.{{if .Stale}} <strong>Refresh is failing; showing the last good data.</strong>{{end}}{{if .OverallHasData}} All products: {{.Overall}} (pooled by minute, not an SLA figure).{{end}}</p>
+      <p>The figure beside each product is its SLA <strong>Monthly Availability</strong> for <a href="{{.MonthPath}}" class="plain">{{.MonthTitle}}</a> as it stands: (Total minutes &minus; Impact minutes) &divide; every minute of the month, a minute without data counting as available, rounded down; the same figure as on the status page and the monthly page.{{if .MonthAsOf}} Month data as of {{.MonthAsOf}}.{{end}}</p>
+      <p>Data as of {{.AsOf}}{{if .WindowEnd}} (window ends {{.WindowEnd}}){{end}}.{{if .Stale}} <strong>Refresh is failing; showing the last good data.</strong>{{end}}</p>
     </section>
 
     <div class="legend wk-legend" aria-label="Block colours">
@@ -40,10 +41,10 @@
       <div class="wk-row">
         <div class="wk-head">
           <a class="wk-name" href="/{{.Package}}">{{.Name}}</a>
-          <span class="wk-up">{{.Uptime}}</span>
+          {{with index $.Figures .Package}}<span class="wk-up" title="Monthly Availability, {{$.MonthTitle}}{{if not .Final}} (not final){{end}}: (T &minus; I) / T, T = {{.TotalMin}} minutes, I = {{.DownMin}} down + &frac12; &times; {{.DegradedMin}} degraded minutes">{{$.MonthShort}} {{.PctText}}%</span>{{end}}
           {{if .HasData}}<span class="wk-cnt" title="{{.DownMin}} down, {{.DegradedMin}} degraded, {{.NoDataMin}} no data minutes">{{.DownEvents}} down, {{.DegradedEvents}} degraded</span>{{end}}
         </div>
-        <div class="wk-bars" role="img" aria-label="Availability of {{.Name}}, last 7 days, {{.Uptime}}">
+        <div class="wk-bars" role="img" aria-label="Availability of {{.Name}}, last 7 days{{with index $.Figures .Package}}; {{$.MonthTitle}} {{.PctText}}%{{end}}">
           {{range .Blocks}}<div class="wk-b" data-l="{{.Label}}" title="{{.Title}}">{{if .Down}}<i class="s-dn" style="flex-grow:{{.Down}}"></i>{{end}}{{if .Deg}}<i class="s-deg" style="flex-grow:{{.Deg}}"></i>{{end}}{{if .Op}}<i class="s-op" style="flex-grow:{{.Op}}"></i>{{end}}{{if .NoData}}<i class="s-nd" style="flex-grow:{{.NoData}}"></i>{{end}}</div>
           {{end}}
         </div>

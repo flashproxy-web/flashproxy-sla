@@ -153,7 +153,24 @@ Shared `internal/` packages:
   package is **Down only when ALL vantages are down that minute** (a single-vantage failure is
   NOT Down — it isolates one network path, not the proxy); **Degraded** = best-vantage
   **average round-trip response time (`ttfb_ms`)** > the package's Degraded threshold (`degraded_avg_ms`, 50, unless the package's `target_ms` in the `packages` list overrides it) for `degraded_for_min`
-  (5) **consecutive** minutes; Availability% = (withData − Down − ½·Degraded)/withData. The SLA
+  (5) **consecutive** minutes; Impact I = Down + ½·Degraded. **The SLA figure is the Monthly
+  Availability** (`MonthAvailability`, `MonthAvailabilityFromBars` in `internal/slo/month.go`):
+  (T − I)/T × 100 with T = EVERY minute of the calendar month, UTC (44,640 for December); a minute
+  without data counts as available (owner decision 2026-12-09; the monitoring is the evidence, no
+  manual entries). Threshold comparisons are exact on integers (`AvailabilityBelow`, `Below`:
+  `Impact2` = 2I is an integer; 99.9% of a 31-day month allows 44.64 impact minutes, so 44 down
+  minutes pass and 45 fail); display rounds DOWN (`FloorPct`, 3 decimals), never before a
+  comparison. A running month also has so-far (E − I)/E (E = classified minutes, month start to
+  `DataEnd`, the end of the newest COMPLETED bar: the minute in progress, even with rows, and a
+  race-dropped newest minute are not counted) and coverage (monitored / E, or / T once ended); a month is final at its end + 6 h
+  (`MonthFinalAfter`). `WithTail(bars, now)` extends a running month with newer contiguous completed bars and refuses a gap.
+  **One SLA percentage on every page (owner decision 2026-12-10):** the current month's (T − I)/T is
+  the only percentage shown on the overview cards, the package pages and `/weekly`
+  (`cmd/website` `monthFigure`: the current month's cache, plus, on the cards, the overview window's
+  bars after its `DataEnd`), and `/monthly` shows it per month. Within a month it only goes down (late
+  rows correcting a counted minute aside). No short-window percentage is shown; the rollups'
+  `UptimePct` ((withData − Down − ½·Degraded)/withData) survives only as `uptime_pct` in
+  `/api/overview` for API clients; never compare it with an SLA threshold. The SLA
   *latency* metric is the response time (`MinutesSQL` selects `avg(ttfb_ms)`), NOT connect-ms;
   availability/Down is still based on connect `success`. The **package** verdict, bars, uptime,
   incidents and alerts are best-vantage (home) based: the latency-Degraded verdict reads only the
@@ -215,8 +232,10 @@ not cached; the ClickHouse hostname must never be). It caches by the origin head
 
 - **`/`** is the status page: legend at the top, one card per product with a status square, the
   display name (`name` from the `packages` list, else the short key) as a stretched link to `/<package>`,
-  vantage chips, the status pill, uptime, and the footer text
-  `marked degraded above N ms` (N = that package's effective Degraded threshold). Row order: name,
+  vantage chips, the status pill, and the footer: `90m ago`, `marked degraded above N ms` (N = that
+  package's effective Degraded threshold) and the month figure, e.g. `Dec 99.991% · now` (from the
+  component's `month`; a link to `/monthly/YYYY-MM` above the stretched link, with the formula in its
+  title; absent while the server has no figure). Row order: name,
   spacer, chips, status pill, so the pill is at the right and the chips sit left of it (the server-rendered first version has no chips; `app.js` adds them). Status labels
   are padded from the left to 11 characters so they right-align; chip milliseconds are right-aligned in
   4 characters plus `ms` using non-breaking spaces (values above 9999 are shown as they are). Chips never navigate;
@@ -228,8 +247,8 @@ not cached; the ClickHouse hostname must never be). It caches by the origin head
   before the window show from the first displayed block) and then keeps the last 90 blocks of each package.
   If the NEWEST minute has no data (package bars), the newest block is dropped too (race), the rest from the
   oldest end. The same blocks are dropped from the package bars and from every
-  vantage's bars. Status, age and uptime of the package and of each vantage are recomputed from the 90
-  kept blocks (statuses are not re-classified). Only the overview bars use this: `/api/series`,
+  vantage's bars. Status, age and `uptime_pct` (API only, not shown) of the package and of each vantage
+  are recomputed from the 90 kept blocks (statuses are not re-classified). Only the overview bars use this: `/api/series`,
   `/api/scenarios`, `/incidents` (30 days), the SSR index (15 min) and the worker's Fetch are unchanged.
   **Owner rule:** the trim is for a RACE, not for data problems. The newest minute is dropped only because
   its data has not been filled yet. Every other empty minute is a real problem and is shown as no data,
@@ -262,7 +281,7 @@ not cached; the ClickHouse hostname must never be). It caches by the origin head
   (`ul.keys`) explaining the status squares, bar colours, vantage chips and the filter,
   the split bar, the degraded rule, "down" and the best-vantage star. The first server-rendered version
   contains only the name, the degraded threshold and the legend; the status square, status pill, chips,
-  bars and uptime appear once `app.js` loads. On this page the card's name is plain text (not a link) and
+  bars and month figure appear once `app.js` loads; the legend explains the month figure. On this page the card's name is plain text (not a link) and
   a click on the bars does nothing. Then the response-time chart (proxy vs direct) with HTML axis
   labels, chart vantage chips and scenarios (last 10 min, proxy vs direct), unchanged; links to `/`
   and to `/incidents?package=<name>`.
@@ -285,27 +304,51 @@ not cached; the ClickHouse hostname must never be). It caches by the origin head
 - **Timers (`web/app.js`).** The index refreshes `/api/overview` every 15 s; the detail page refreshes
   series and scenarios every 30 s. Intent: only while the tab is visible. Actual: both `setInterval`s keep
   ticking while the tab is hidden and the tick skips the request; a `visibilitychange` to visible reloads at once.
-- **`/api/overview`** components carry `degraded_ms` (the effective threshold; 50 when unset).
+- **`/api/overview`** components carry `degraded_ms` (the effective threshold; 50 when unset) and
+  `month` (`monthFigure`: `month`, `label`, `short`, `availability_pct` as text rounded down to 3
+  decimals, `final`, impact/down/degraded/total/elapsed minutes, `data_end`), omitted while there is
+  none: nothing cached for the current month and the window not reaching the month's start, or a gap
+  between the cached month and the window (the monthly refresh failing for over ~85 min).
 - **`/incidents`**: one toggle chip per package; dimmed = not in the filter, highlighted = in it, several
   may be on, none on = all rows. Filtering is client-side on each row's `data-pkg`. `?package=` is read
   by the JS and used only if it matches a chip; the server ignores it. Chips are sorted down first, then
   degraded (by whether the package has such an incident in the listed window), then the rest, by name.
-- **`/monthly/YYYY-MM`** (`cmd/website/monthly.go`): the current calendar month (UTC). Only the current
-  month has a page (the database keeps 400 days, partitioned by month; past months are not served yet). The URL
-  names the month, so a page never changes meaning when the month turns: afterwards the old month's
-  URL is a 404 and `/monthly` (the header link; a `302`, `no-cache`, query ignored, so old
-  `?month=previous` links land on the current month) points at the new one. Any other month,
-  malformed or not (or `/monthly/`, a trailing slash, a deeper path) is a 404 `no-store`. Same rows,
+- **`/monthly/YYYY-MM`** (`cmd/website/monthly.go`, past months `monthly_past.go`): one calendar month
+  (UTC). Served for every month from the first month with data (month of `min(ts)` in `probe_raw`, read
+  at most every 5 min) up to the current month, but never a month that began more than 400 days ago
+  (`probeRetention`, the `probe_raw` TTL: part of it is deleted, and deleted minutes would count as
+  available). Any other month, malformed or not (or `/monthly/`, a trailing slash, a deeper path) is a
+  404 `no-store`; while the first month is not known yet (start, failing check) a month within the
+  retention answers 503 instead. The URL names the month, so a page never changes meaning when the
+  month turns; `/monthly` (the header link; a `302`, `no-cache`, query ignored, so old
+  `?month=previous` links land on the current month) points at the current one. A selector under the
+  header, `[<] [Oct] [Nov] [Dec] [>]` (`monthNav`: up to 3 months around the shown one, clamped to the
+  range; the year is added to a month of another year; arrows are greyed spans at either end). Same rows,
   events and template parts as `/weekly` (`buildPeriod`/`buildRow`), with 8-hour blocks aligned to
   00/08/16 UTC (84-93 per row); blocks not started yet are `Future` (outlined, "not yet"), never no data.
+  Each row's figure is the SLA's Monthly Availability (`slo.MonthAvailabilityFromBars` over the
+  rollup's bars at the refresh time): the month figure (T − I)/T with "(not final)" until the month's
+  end + 6 h, plus "so far" (E − I)/E while the month runs, the impact minutes and the coverage; the
+  intro states the formula and "Not final until <end + 6 h> UTC" or "These figures are final." No
+  pooled "All products" percentage is shown (on `/weekly` neither). A running month lists its newest
+  20 events and points at `/incidents` for the rest; an ended month lists every event (it is that
+  month's record and may lie outside `/incidents`' 30 days); the page links to `/incidents` only while
+  the month overlaps those 30 days (`InIncidents`). An event reaching the newest minute reads "ongoing at data end"
+  while the month runs and "<month end> UTC (month end)" once it ended (`monthOpenEnd`). The formula is also published in
+  `/api/meta` (`availability`, next to `slo`).
   Minutes come from `slo.RollupPackagesRange` (same classification, DegradedForMin warm-up minutes
   before the month cut, overview race rule while the month is open, its last minute included), fetched
-  one package group (short + alt) at a time because a month is ~1M minute rows. One background cache,
-  checked every minute: refreshed every 5 min and at once when the month turns (until then the new
-  month's page answers 503 "warming up"). One refresh has `monthlyFetchTimeout` (2 min) in all, each
-  query still capped by the ClickHouse client timeout; each success logs `monthly refresh YYYY-MM: N
-  packages, Xs`. Stale (older than 15 min) = warning line + `no-store`; otherwise `public, max-age=3600`.
-  The sitemap lists the current month's page. `weekly.js` lays out any number of blocks per row.
+  one package group (short + alt) at a time because a month is ~1M minute rows. Caches, all checked by
+  one background tick every minute, in this order: the current month (refreshed every 5 min and at once
+  when the month turns; until then the new month's page answers 503 "warming up"); the previous month,
+  kept warm (refreshed every 5 min until final, one last refresh after its end + 6 h, then never
+  again); then the oldest past month that a request asked for and that is not cached (the request
+  answers 503 "warming up"; one such month per tick; a final month is kept for good). Requests never
+  query. One refresh has `monthlyFetchTimeout` (2 min) in all, each query still capped by the
+  ClickHouse client timeout; each success logs `monthly refresh YYYY-MM: N packages, Xs`. Headers: a
+  final month `public, max-age=86400`; otherwise stale (older than 15 min) = warning line + `no-store`,
+  else `public, max-age=3600`. The sitemap lists every served month. `weekly.js` lays out any number of
+  blocks per row.
 
 ### Per-package configuration (`packages`)
 

@@ -1,18 +1,27 @@
 package main
 
-// /monthly/YYYY-MM: the current calendar month (UTC) of every package. Only
-// the current month has a page (the database keeps 400 days, but past months are
-// not served yet); the URL still names the month, so a page cannot
-// change meaning when the month turns: after the turn the old month's URL is a
-// 404 and /monthly (the header link, a redirect) points at the new one. The same
-// rows, blocks and events as /weekly (buildPeriod), with blocks of 8 hours
-// aligned to the month: 00:00, 08:00 and 16:00 UTC each day, 84 to 93 blocks.
-// Blocks that have not started yet are drawn empty ("not yet"), not as no data.
+// /monthly/YYYY-MM: one calendar month (UTC) of every package. Served for every
+// month from the first month with data up to the current one (monthly_past.go);
+// any other month is a 404. The URL names the month, so a page never changes
+// meaning when the month turns: /monthly (the header link, a redirect) points at
+// the current month. A selector under the header links the neighbouring months.
+// The same rows, blocks and events as /weekly (buildPeriod), with blocks of 8
+// hours aligned to the month: 00:00, 08:00 and 16:00 UTC each day, 84 to 93
+// blocks. Blocks that have not started yet are drawn empty ("not yet"), not as no
+// data.
 //
 // The minutes come from slo.RollupPackagesRange, which classifies them with the
 // same code as the overview and /weekly, fetching one package at a time (a month
-// is about a million minute rows). The month is cached and refreshed in the
+// is about a million minute rows). Every month is cached and refreshed in the
 // background; requests never query.
+//
+// Each row's figure is the SLA's Monthly Availability (slo.MonthAvailability):
+// (T − I) / T with T = every minute of the month and I = Down + ½·Degraded, a
+// minute without data counting as available; while the month runs also the
+// figure so far, (E − I) / E, and the coverage. Figures are rounded down for
+// display and are not final until the month's end + slo.MonthFinalAfter; a past
+// month is refreshed until then and kept as it is afterwards. The current month's
+// rows are also the base of the figure every other page shows (monthFigure).
 
 import (
 	"context"
@@ -20,6 +29,7 @@ import (
 	"fmt"
 	"html/template"
 	"log"
+	"math"
 	"net/http"
 	"regexp"
 	"strings"
@@ -33,7 +43,7 @@ const (
 	monthlyTick       = time.Minute
 	monthlyEvery      = 5 * time.Minute // same cadence as /weekly
 	monthlyStale      = 15 * time.Minute
-	monthlyMaxEvents  = 20
+	monthlyMaxEvents  = 20 // while the month runs; an ended month lists every event
 	monthlyTitleFmt   = "January 2006"
 	monthlyPathFmt    = "2006-01"
 	monthlyCurOpenEnd = "ongoing at data end"
@@ -115,12 +125,35 @@ func (s *server) fetchMonth(start time.Time) func(context.Context) (*weeklyData,
 		}
 		log.Printf("monthly refresh %s: %d packages, %.1fs", start.UTC().Format(monthlyPathFmt), len(prs), time.Since(t0).Seconds())
 		rowOf := func(pr slo.PackageRollup, cfg Config) (weeklyRow, []weeklyEvent) {
-			return buildRow(pr, cfg, bucketMonth(pr.Bars, from, to, monthlyBlockMin), monthlyCurOpenEnd)
+			row, evs := buildRow(pr, cfg, bucketMonth(pr.Bars, from, to, monthlyBlockMin), monthOpenEnd(to, now))
+			ma := slo.MonthAvailabilityFromBars(pr.Bars, from, to, now)
+			row.Month = &ma
+			return row, evs
 		}
-		d := buildPeriod(prs, s.cfg, rowOf, monthlyMaxEvents)
+		// An ended month is the record of that month and may lie outside
+		// /incidents' 30 days: every event is listed. A running month keeps the cap
+		// and points at /incidents for the rest.
+		maxEvents := monthlyMaxEvents
+		if now.Unix() >= to {
+			maxEvents = math.MaxInt
+		}
+		d := buildPeriod(prs, s.cfg, rowOf, maxEvents)
 		d.MonthStart = from
+		ma := slo.MonthAvailabilityFromBars(nil, from, to, now)
+		d.MonthEnded, d.MonthFinal, d.MonthFinalAt = ma.Ended, ma.Final, ma.FinalAt
 		return d, nil
 	}
+}
+
+// monthOpenEnd is the End text of an event that reaches a month's newest minute:
+// still going on while the month runs; once it ended, the month's end (the event
+// is cut there: its minutes after it belong to the next month's page, and whether
+// it went on is not known from this month's data).
+func monthOpenEnd(to int64, now time.Time) string {
+	if now.Unix() < to {
+		return monthlyCurOpenEnd
+	}
+	return time.Unix(to, 0).UTC().Format(weeklyTimeFmt) + " (month end)"
 }
 
 // monthDue reports whether the cache needs a refresh: nothing cached, another
@@ -130,13 +163,15 @@ func monthDue(c *weeklyCache, start time.Time) bool {
 	return !ok || d.MonthStart != start.Unix() || c.clock().Sub(d.FetchedAt) >= monthlyEvery
 }
 
-// refreshMonthly refreshes the current month when it is due. A failed refresh is
-// retried at the next tick (one minute).
+// refreshMonthly refreshes the current month when it is due, then the past
+// months (refreshPastMonths). A failed refresh is retried at the next tick (one
+// minute).
 func (s *server) refreshMonthly(ctx context.Context) {
 	cur := monthStart(s.monthly.clock())
 	if monthDue(s.monthly, cur) {
 		_ = s.monthly.refresh(ctx, s.fetchMonth(cur))
 	}
+	s.refreshPastMonths(ctx)
 }
 
 // startMonthly fetches the month once and then checks every minute whether it is
@@ -163,6 +198,16 @@ type monthlyView struct {
 	JSONLD    template.JS
 
 	DegradedForMin int // degradedForMin, for the intro text
+
+	TotalMin int    // minutes in the month (T)
+	FinalAt  string // when the month's figures become final, "2027-01-01 06:00 UTC"
+
+	Months             []monthNavItem // the selector's month links
+	PrevPath, NextPath string         // the months before and after; "" at either end
+
+	// InIncidents: the month overlaps /incidents' window (the last 30 days), so
+	// the page may point there for events and statements.
+	InIncidents bool
 }
 
 // handleMonthlyRedirect serves /monthly: a 302 to the current month, no-cache (it
@@ -172,21 +217,46 @@ func (s *server) handleMonthlyRedirect(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, monthPath(monthStart(s.monthly.clock())), http.StatusFound)
 }
 
-// handleMonthly serves /monthly/YYYY-MM from the cache. It never queries. Any
-// month but the current one (malformed, past or future) is a 404; the current
-// month not fetched yet (after a start or the month's turn) answers "warming up".
+// handleMonthly serves /monthly/YYYY-MM from the caches. It never queries. A
+// month outside [first month with data, current month] or malformed is a 404; a
+// month in range that is not cached yet (after a start, the month's turn, or the
+// first request for an older month) answers "warming up". While the first month
+// with data is not known yet, an earlier month within the retention answers
+// "warming up" too.
 func (s *server) handleMonthly(w http.ResponseWriter, r *http.Request) {
 	seg := strings.TrimPrefix(r.URL.Path, "/monthly/")
 	now := s.monthly.clock()
-	start := monthStart(now)
-	if !monthPathRe.MatchString(seg) || seg != start.Format(monthlyPathFmt) {
+	if !monthPathRe.MatchString(seg) {
 		notFound(w)
 		return
 	}
-	d, ok := s.monthly.get()
+	start, err := time.Parse(monthlyPathFmt, seg)
+	if err != nil {
+		notFound(w)
+		return
+	}
+	lo, cur, known := s.monthRange(now)
+	switch {
+	case start.After(cur):
+		notFound(w)
+		return
+	case start.Before(lo) && (known || start.Before(retentionStart(now))):
+		notFound(w)
+		return
+	}
+	var d *weeklyData
+	ok := false
+	if start.Equal(cur) {
+		d, ok = s.monthly.get()
+	} else if known {
+		if c := s.past.cache(start.Unix()); c != nil {
+			d, ok = c.get()
+		} else {
+			s.past.request(start.Unix())
+		}
+	}
 	if !ok || d.MonthStart != start.Unix() {
-		w.Header().Set("Retry-After", "15")
-		httpError(w, "monthly data is warming up", http.StatusServiceUnavailable)
+		warmingUp(w)
 		return
 	}
 	path := monthPath(start)
@@ -194,7 +264,7 @@ func (s *server) handleMonthly(w http.ResponseWriter, r *http.Request) {
 	ld, _ := json.Marshal([]map[string]string{{
 		"@context": "https://schema.org", "@type": "WebPage",
 		"name": "FlashProxy SLA - " + title, "url": s.cfg.SiteURL + path,
-		"description": fmt.Sprintf("Availability of every FlashProxy product in %s in 8-hour blocks, with the monthly uptime and the downtime and degradation events of the month.", title),
+		"description": fmt.Sprintf("Availability of every FlashProxy product in %s in 8-hour blocks, with the monthly availability and the downtime and degradation events of the month.", title),
 	}})
 	blocks := 0
 	if len(d.Rows) > 0 {
@@ -205,17 +275,33 @@ func (s *server) handleMonthly(w http.ResponseWriter, r *http.Request) {
 		pageHead: pageHead{Active: "monthly", UpdatedAt: headTime(d.FetchedAt)},
 		Blocks:   blocks,
 		AsOf:     d.FetchedAt.UTC().Format(weeklyTimeFmt),
-		Stale:    now.Sub(d.FetchedAt) > monthlyStale,
+		Stale:    !d.MonthFinal && now.Sub(d.FetchedAt) > monthlyStale,
 		JSONLD:   template.JS(ld),
 
 		DegradedForMin: degradedForMin(s.cfg),
+
+		TotalMin:    int((start.AddDate(0, 1, 0).Unix() - start.Unix()) / 60),
+		InIncidents: start.AddDate(0, 1, 0).After(now.Add(-incidentsWindowMin * time.Minute)),
+		FinalAt:     time.Unix(d.MonthFinalAt, 0).UTC().Format(weeklyTimeFmt),
+	}
+	if !start.Before(lo) {
+		v.Months, v.PrevPath, v.NextPath = monthNav(start, lo, cur)
 	}
 	if d.WindowEnd != 0 {
 		v.WindowEnd = time.Unix(d.WindowEnd, 0).UTC().Format(weeklyTimeFmt)
 	}
 	cc := weeklyCacheControl
-	if v.Stale {
+	switch {
+	case d.MonthFinal:
+		cc = monthlyFinalCacheControl
+	case v.Stale:
 		cc = errorCacheControl
 	}
 	renderHTML(w, s.monthlyTmpl, v, cc, "monthly")
+}
+
+// warmingUp is the 503 of a month in range whose page is not built yet.
+func warmingUp(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "15")
+	httpError(w, "monthly data is warming up", http.StatusServiceUnavailable)
 }
