@@ -255,10 +255,14 @@ func monthNav(shown, lo, cur time.Time) (items []monthNavItem, prev, next string
 // is used when it reaches back to the month's start. ok is false when there is no
 // figure to show: nothing cached and no such tail, or a tail that leaves a gap
 // after the cached data (the cache refresh failing for longer than the window).
-func (s *server) monthFigure(pkg string, tail []slo.Bar, now time.Time) (slo.MonthAvailability, bool) {
+//
+// snap is the month cache's value (s.monthly.get(); nil when none), read ONCE by
+// the caller for a whole response: every figure, "as of" and stale check of a
+// page then comes from the same snapshot, even when a refresh lands meanwhile.
+func monthFigure(snap *weeklyData, pkg string, tail []slo.Bar, now time.Time) (slo.MonthAvailability, bool) {
 	cur := monthStart(now)
 	from, to := cur.Unix(), cur.AddDate(0, 1, 0).Unix()
-	if d, ok := s.monthly.get(); ok && d.MonthStart == from {
+	if d := snap; d != nil && d.MonthStart == from {
 		for _, r := range d.Rows {
 			if r.Package == pkg && r.Month != nil {
 				if tail == nil {

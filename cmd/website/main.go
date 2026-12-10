@@ -458,6 +458,7 @@ func (s *server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	comps := make([]component, 0, len(prs))
 	statuses := make([]string, 0, len(prs))
 	now := s.monthly.clock()
+	snap, _ := s.monthly.get() // one snapshot for every card's month figure
 	for _, pr := range prs {
 		views := make([]vantageView, len(pr.Vantages))
 		for i, vr := range pr.Vantages {
@@ -475,7 +476,7 @@ func (s *server) handleOverview(w http.ResponseWriter, r *http.Request) {
 			Samples: pr.Samples, UptimePct: pr.UptimePct, Bars: pr.Bars, Vantages: views,
 			DegradedMs: s.cfg.SLO.DegradedThresholdFor(pr.Package),
 		})
-		if m, ok := s.monthFigure(pr.Package, pr.Bars, now); ok {
+		if m, ok := monthFigure(snap, pr.Package, pr.Bars, now); ok {
 			comps[len(comps)-1].Month = newMonthFigureView(m)
 		}
 		statuses = append(statuses, pr.Status)

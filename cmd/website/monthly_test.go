@@ -573,40 +573,40 @@ func TestMonthNav(t *testing.T) {
 func TestMonthFigure(t *testing.T) {
 	now := time.Date(2026, 12, 9, 12, 0, 30, 0, time.UTC)
 	s := &server{monthly: newMonthlyCache(func() time.Time { return now })}
-	if _, ok := s.monthFigure("isp", nil, now); ok {
+	if _, ok := monthFigure(s.monthly.val, "isp", nil, now); ok {
 		t.Errorf("figure before the month is cached")
 	}
 	cached := time.Date(2026, 12, 9, 11, 55, 0, 0, time.UTC).Unix() // cache data end
 	base := slo.MonthAvailabilityFromBars(wkBars(mDec, int((cached-mDec)/60), "operational"), mDec, mJan, now)
 	s.monthly.val = &weeklyData{FetchedAt: now, MonthStart: mDec, Rows: []weeklyRow{{Package: "isp", Month: &base}}}
 
-	if m, ok := s.monthFigure("isp", nil, now); !ok || m != base {
+	if m, ok := monthFigure(s.monthly.val, "isp", nil, now); !ok || m != base {
 		t.Errorf("no tail: %v %+v", ok, m)
 	}
-	if _, ok := s.monthFigure("dc", nil, now); ok {
+	if _, ok := monthFigure(s.monthly.val, "dc", nil, now); ok {
 		t.Errorf("figure for a package the month does not list")
 	}
 	// The overview's 90 minutes, to 11:59, two down minutes after the cache.
 	win := wkBars(cached-85*60, 90, "operational")
 	win[86].Status, win[87].Status = "down", "down" // 11:56, 11:57
 	win[10].Status = "down"                         // before the cache's data end: already counted there
-	m, ok := s.monthFigure("isp", win, now)
+	m, ok := monthFigure(s.monthly.val, "isp", win, now)
 	if !ok || m.DownMin != 2 || m.DataEnd != cached+5*60 || m.PctText() != "99.995" {
 		t.Errorf("with the window: %v %+v %s", ok, m, m.PctText())
 	}
 	// The window starting after the cache's data end (refresh failing for longer
 	// than the window): a gap, no figure.
-	if _, ok := s.monthFigure("isp", wkBars(cached+2*60, 3, "operational"), now); ok {
+	if _, ok := monthFigure(s.monthly.val, "isp", wkBars(cached+2*60, 3, "operational"), now); ok {
 		t.Errorf("gap accepted")
 	}
 	// The month turned, January not cached yet: the window covers it from its start.
 	jan := time.Unix(mJan+20*60, 0)
 	jwin := wkBars(mJan-70*60, 90, "operational")
 	jwin[80].Status = "down" // 00:10 on Jan 1
-	if m, ok := s.monthFigure("isp", jwin, jan); !ok || m.Start != mJan || m.DownMin != 1 || m.ElapsedMin != 20 {
+	if m, ok := monthFigure(s.monthly.val, "isp", jwin, jan); !ok || m.Start != mJan || m.DownMin != 1 || m.ElapsedMin != 20 {
 		t.Errorf("month turn: %v %+v", ok, m)
 	}
-	if _, ok := s.monthFigure("isp", wkBars(mJan+60, 10, "operational"), time.Unix(mJan+2*3600, 0)); ok {
+	if _, ok := monthFigure(s.monthly.val, "isp", wkBars(mJan+60, 10, "operational"), time.Unix(mJan+2*3600, 0)); ok {
 		t.Errorf("month turn, window not reaching the month's start: a figure")
 	}
 	// The JSON view of the card.

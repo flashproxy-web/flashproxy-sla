@@ -464,11 +464,11 @@ type weeklyView struct {
 	MonthAsOf  string // refresh time of the month's data; "" when there is none
 }
 
-// monthFigures is every row's month figure from the current month's cache.
-func (s *server) monthFigures(rows []weeklyRow, now time.Time) map[string]*slo.MonthAvailability {
+// monthFigures is every row's month figure from one snapshot of the month cache.
+func monthFigures(snap *weeklyData, rows []weeklyRow, now time.Time) map[string]*slo.MonthAvailability {
 	out := make(map[string]*slo.MonthAvailability, len(rows))
 	for _, r := range rows {
-		if m, ok := s.monthFigure(r.Package, nil, now); ok {
+		if m, ok := monthFigure(snap, r.Package, nil, now); ok {
 			out[r.Package] = &m
 		}
 	}
@@ -494,9 +494,12 @@ func (s *server) handleWeekly(w http.ResponseWriter, r *http.Request) {
 	}
 	now := s.monthly.clock()
 	cur := monthStart(now)
-	v.Figures = s.monthFigures(d.Rows, now)
+	// One read of the month cache: the figures, "as of" and the stale check all
+	// come from this snapshot, even if a refresh lands while the page is built.
+	md, _ := s.monthly.get()
+	v.Figures = monthFigures(md, d.Rows, now)
 	v.MonthTitle, v.MonthShort, v.MonthPath = cur.Format(monthlyTitleFmt), cur.Format("Jan"), monthPath(cur)
-	if md, ok := s.monthly.get(); ok && md.MonthStart == cur.Unix() {
+	if md != nil && md.MonthStart == cur.Unix() {
 		v.MonthAsOf = md.FetchedAt.UTC().Format(weeklyTimeFmt)
 		// The figures come from the month's cache: when its refresh is failing,
 		// the page is stale too (warning, no-store), as /monthly is.
