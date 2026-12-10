@@ -186,10 +186,10 @@ Shared `internal/` packages:
 ## Public site (`cmd/website`, `web/`)
 
 Origin: the site listens on `127.0.0.1:8080` (`sla-website`). Public host: the site's public
-hostname (`<public-host>` below), proxied through Cloudflare. **Cloudflare caching is not enabled
-yet.** Its HTML responses come back `cf-cache-status: DYNAMIC` even though the origin sends
-`public, max-age=…` (Cloudflare does not cache HTML by default). The origin headers below are correct and are what the Cache Rule must respect.
-- To enable: one Cache Rule on `<public-host>` only, cache eligible, Edge TTL **"Use cache-control
+hostname (`<public-host>` below), proxied through Cloudflare. **Cloudflare caching is enabled since
+2026-12-10** by the Cache Rule below, on `<public-host>` only (other hostnames that serve the site are
+not cached; the ClickHouse hostname must never be). It caches by the origin headers below.
+- The rule: one Cache Rule on `<public-host>` only, cache eligible, Edge TTL **"Use cache-control
   header if present, bypass cache if not"** (API `edge_ttl.mode: bypass_by_default`). Not "use default
   Cloudflare caching behavior if not" (`respect_origin`): `/healthz`, `/livez`, `/robots.txt`,
   `/sitemap.xml` and `/llms.txt` answer 200 with no `Cache-Control`, and under that option Cloudflare
@@ -280,7 +280,7 @@ yet.** Its HTML responses come back `cf-cache-status: DYNAMIC` even though the o
   `/sla` 300 (query or render failure = 502 `no-store`, no degraded 200 page), `/incidents`
   `public, max-age=60, s-maxage=60` (no in-process cache; failure = 502 `no-store`). `/weekly` stale
   (refresh failing) is served 200 `no-store`; cold start 503 `no-store` + Retry-After 15. Pages are rendered
-  into a buffer first (`renderHTML`). No cookies, no `Vary`. Cloudflare does not use them until the Cache Rule above is added.
+  into a buffer first (`renderHTML`). No cookies, no `Vary`. Cloudflare caches by them (Cache Rule above).
 - **Timers (`web/app.js`).** The index refreshes `/api/overview` every 15 s; the detail page refreshes
   series and scenarios every 30 s. Intent: only while the tab is visible. Actual: both `setInterval`s keep
   ticking while the tab is hidden and the tick skips the request; a `visibilitychange` to visible reloads at once.
@@ -361,7 +361,6 @@ yet.** Its HTML responses come back `cf-cache-status: DYNAMIC` even though the o
   drop its newest block while another keeps it.
 - The live `/opt/flashproxy/sla` `website.json` and `worker.json` still need the `packages` list; they
   must be restarted and checked at deploy.
-- Cloudflare caching is not enabled (see "Public site"); the origin headers are ready for it.
 - The threshold text for the four new products is accurate only once their probes exist and their
   thresholds are set in the live configs.
 
