@@ -23,18 +23,25 @@ const MonthFinalAfter = 6 * time.Hour
 // package's thresholds); this type only counts the classified bars.
 //
 // For a month that has not ended, ElapsedMin (E) is the minutes of the month that
-// have begun (the current minute included), and SoFarPct = (E − I) / E × 100 is
-// the figure so far. Pct is then the month figure as it stands: the value the
-// month ends at if no further impact minute happens, i.e. the BEST it can still
-// end at (it can only go down from here, never up). Neither is final until
-// FinalAt (the month's end + MonthFinalAfter).
+// have been classified: from the month's start to DataEnd, the end of the newest
+// bar (the minute in progress and a newest minute dropped by the race rule are
+// not counted: nobody has measured them yet). SoFarPct = (E − I) / E × 100 is the
+// figure so far. Pct is then the month figure as it stands: the value the month
+// ends at if no further impact minute happens, i.e. the BEST it can still end at
+// (only late rows correcting an already counted minute can raise it). Neither is
+// final until FinalAt (the month's end + MonthFinalAfter).
+//
+// This is the one SLA percentage the site shows: /monthly per month, and the
+// current month's figure on the overview cards, the package pages and /weekly
+// (WithTail extends a cached month with the newer bars of a live window).
 //
 // The percentages are unrounded floats for display only. Compare with a threshold
 // through Below, which is exact (Impact2 is an integer).
 type MonthAvailability struct {
 	Start, End   int64 // unix seconds; the month is [Start, End)
+	DataEnd      int64 // unix: end of the newest classified minute (Start when none), at most End
 	TotalMin     int   // T: every minute of the month
-	ElapsedMin   int   // E: minutes of the month begun by now (current minute included), at most T
+	ElapsedMin   int   // E: classified minutes of the month, Start to DataEnd (T once the month ended)
 	MonitoredMin int   // minutes of the month with monitoring data (not no_data)
 	DownMin      int
 	DegradedMin  int
@@ -58,58 +65,91 @@ func MonthBounds(t time.Time) (start, end int64) {
 }
 
 // MonthAvailabilityFromBars computes the month [start, end) from classified
-// package bars (PackageRollup.Bars, e.g. from RollupPackagesRange). Bars outside
-// the month or after the elapsed part are ignored; minutes without a bar count as
-// available, like no_data bars. start and end are cut to whole minutes.
+// package bars (PackageRollup.Bars, e.g. from RollupPackagesRange), ascending by
+// minute. Bars outside the month are ignored; minutes without a bar count as
+// available, like no_data bars. While the month runs, E ends at the newest bar in
+// the month. start and end are cut to whole minutes.
 func MonthAvailabilityFromBars(bars []Bar, start, end int64, now time.Time) MonthAvailability {
 	start -= start % 60
 	end -= end % 60
-	m := MonthAvailability{Start: start, End: end, FinalAt: end + int64(MonthFinalAfter/time.Second)}
+	m := MonthAvailability{Start: start, End: end, DataEnd: start, FinalAt: end + int64(MonthFinalAfter/time.Second)}
 	if end > start {
 		m.TotalMin = int((end - start) / 60)
 	}
 	n := now.Unix()
-	switch {
-	case n < start:
-		m.ElapsedMin = 0
-	case n >= end:
-		m.ElapsedMin = m.TotalMin
-	default:
-		m.ElapsedMin = int((n-start)/60) + 1 // the current minute has begun
-	}
 	m.Ended = n >= end
 	m.Final = n >= m.FinalAt
-	limit := start + int64(m.ElapsedMin)*60
 	for _, b := range bars {
-		if b.T < start || b.T >= limit {
+		if b.T < start || b.T >= end || b.T > n { // a bar after now cannot exist: ignored
 			continue
 		}
-		switch b.Status {
-		case "no_data":
-			continue
-		case "down":
-			m.DownMin++
-		case "degraded":
-			m.DegradedMin++
-		}
-		m.MonitoredMin++
+		m.count(b)
+		m.DataEnd = max(m.DataEnd, b.T+60)
 	}
+	m.recompute()
+	return m
+}
+
+// WithTail extends a running month with newer classified bars (ascending by
+// minute, e.g. the overview's window): bars at or after DataEnd and inside the
+// month are counted and DataEnd moves to the newest. Bars before DataEnd are
+// already counted and skipped. It reports false, and changes nothing, when the
+// tail does not start at DataEnd (a gap: minutes neither side has classified,
+// whose impact would be missed) or skips a minute. An ended month is returned as
+// it is.
+func (m MonthAvailability) WithTail(bars []Bar) (MonthAvailability, bool) {
+	if m.Ended {
+		return m, true
+	}
+	out := m
+	next := m.DataEnd
+	for _, b := range bars {
+		if b.T < next {
+			continue
+		}
+		if b.T >= m.End {
+			break
+		}
+		if b.T != next {
+			return m, false
+		}
+		out.count(b)
+		next = b.T + 60
+	}
+	out.DataEnd = next
+	out.recompute()
+	return out, true
+}
+
+// count adds one classified minute.
+func (m *MonthAvailability) count(b Bar) {
+	switch b.Status {
+	case "no_data":
+		return
+	case "down":
+		m.DownMin++
+	case "degraded":
+		m.DegradedMin++
+	}
+	m.MonitoredMin++
+}
+
+// recompute derives E, Impact2 and the percentages from the counts.
+func (m *MonthAvailability) recompute() {
+	m.ElapsedMin = int((m.DataEnd - m.Start) / 60)
+	if m.Ended {
+		m.ElapsedMin = m.TotalMin
+	}
+	m.ElapsedMin = max(0, min(m.ElapsedMin, m.TotalMin))
 	m.Impact2 = 2*m.DownMin + m.DegradedMin
-	m.Pct, m.SoFarPct = 100, 100
+	m.Pct, m.SoFarPct, m.CoveragePct = 100, 100, 0
 	if m.TotalMin > 0 {
 		m.Pct = availPct(m.TotalMin, m.Impact2)
 	}
 	if m.ElapsedMin > 0 {
 		m.SoFarPct = availPct(m.ElapsedMin, m.Impact2)
+		m.CoveragePct = float64(m.MonitoredMin) / float64(m.ElapsedMin) * 100
 	}
-	base := m.ElapsedMin
-	if m.Ended {
-		base = m.TotalMin
-	}
-	if base > 0 {
-		m.CoveragePct = float64(m.MonitoredMin) / float64(base) * 100
-	}
-	return m
 }
 
 // availPct is (total − impact2/2) / total × 100.
@@ -190,16 +230,13 @@ func (m MonthAvailability) PctText() string { return FloorPct(m.TotalMin, m.Impa
 // SoFarText is the figure so far (E − I)/E, rounded down to 3 decimals.
 func (m MonthAvailability) SoFarText() string { return FloorPct(m.ElapsedMin, m.Impact2, 3) }
 
-// CoverageText is the coverage, rounded down to 1 decimal, e.g. "18.4".
+// CoverageText is the coverage, MonitoredMin / E (E = T once the month ended),
+// rounded down to 1 decimal, e.g. "18.4".
 func (m MonthAvailability) CoverageText() string {
-	base := m.ElapsedMin
-	if m.Ended {
-		base = m.TotalMin
-	}
-	if base <= 0 {
+	if m.ElapsedMin <= 0 {
 		return "0.0"
 	}
-	return floorRatioPct(int64(m.MonitoredMin), int64(base), 1)
+	return floorRatioPct(int64(m.MonitoredMin), int64(m.ElapsedMin), 1)
 }
 
 // MonthAvailabilityDefinition is the published definition (/api/meta).
@@ -207,9 +244,10 @@ var MonthAvailabilityDefinition = map[string]any{
 	"monthly_availability": "(T - I) / T x 100, per product, per calendar month (UTC)",
 	"impact_minutes":       "I = Down minutes + 0.5 x Degraded minutes (each minute classified as in 'slo': cross-vantage Down, best-vantage Degraded)",
 	"total_minutes":        "T = every minute of the calendar month, UTC (44640 for a 31-day month); minutes without monitoring data count as available",
-	"so_far":               "while the month runs: (E - I) / E x 100, E = minutes of the month begun so far (the current minute included); (T - I) / T is then the month figure as it stands: what the month ends at if nothing else goes wrong, it can only go down",
+	"so_far":               "while the month runs: (E - I) / E x 100, E = minutes of the month classified so far (month start to the end of the newest classified minute; the minute in progress and a newest minute whose rows have not landed are not counted); (T - I) / T is then the month figure as it stands: what the month ends at if nothing else goes wrong (only late rows correcting a counted minute can raise it)",
 	"coverage":             "minutes with monitoring data / E while the month runs, / T once it ended",
+	"shown_as":             "the one SLA percentage of the site: per month on /monthly, and the current month's figure (T - I) / T on the overview cards, the package pages (both extended to the live window's newest minute) and /weekly; rounded down to 3 decimals",
 	"threshold_compare":    "exact, before any rounding: below 99.9% iff 2I x 1000 > 2T (I/T > 0.001); displayed figures are rounded down",
 	"final_after_hours":    int(MonthFinalAfter / time.Hour),
-	"short_windows":        "the 90-minute overview and /weekly show uptime over minutes with data only: (withData - Down - 0.5 x Degraded) / withData x 100; it is not the SLA's monthly figure",
+	"short_windows":        "no percentage is shown for a short window; /api/overview's uptime_pct is the 90-minute window over minutes with data only, (withData - Down - 0.5 x Degraded) / withData x 100, kept for API clients, not the SLA figure",
 }

@@ -172,6 +172,8 @@ a.comp-name:focus-visible::after { outline: 2px solid var(--ink); outline-offset
 .bars + .comp-bot { margin-top: 0; }
 .comp-bot .mid { text-align: center; flex: 1; }
 .comp-bot .right { text-align: right; white-space: nowrap; }
+/* the month figure links to /monthly: above the card's stretched link */
+.comp-bot .right a { position: relative; z-index: 1; }
 
 /* legend */
 .legend {

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/flashproxy/flashproxy-status/internal/chstore"
+	"github.com/flashproxy/flashproxy-status/internal/slo"
 )
 
 const (
@@ -244,4 +245,56 @@ func monthNav(shown, lo, cur time.Time) (items []monthNavItem, prev, next string
 		next = monthPath(n)
 	}
 	return items, prev, next
+}
+
+// monthFigure is the SLA figure every page shows for a package: the current
+// month's Monthly Availability, (T − I) / T, from the current month's cache
+// (refreshed every 5 minutes), extended with tail when given (the overview's
+// classified window, so the cards follow an outage within seconds). With no
+// cached month for the current month yet (start, the month's turn) the tail alone
+// is used when it reaches back to the month's start. ok is false when there is no
+// figure to show: nothing cached and no such tail, or a tail that leaves a gap
+// after the cached data (the cache refresh failing for longer than the window).
+func (s *server) monthFigure(pkg string, tail []slo.Bar, now time.Time) (slo.MonthAvailability, bool) {
+	cur := monthStart(now)
+	from, to := cur.Unix(), cur.AddDate(0, 1, 0).Unix()
+	if d, ok := s.monthly.get(); ok && d.MonthStart == from {
+		for _, r := range d.Rows {
+			if r.Package == pkg && r.Month != nil {
+				if tail == nil {
+					return *r.Month, true
+				}
+				return r.Month.WithTail(tail)
+			}
+		}
+	}
+	if len(tail) > 0 && tail[0].T <= from {
+		return slo.MonthAvailabilityFromBars(tail, from, to, now), true
+	}
+	return slo.MonthAvailability{}, false
+}
+
+// monthFigureView is a package's month figure in /api/overview.
+type monthFigureView struct {
+	Month       string  `json:"month"`            // "2026-12"
+	Label       string  `json:"label"`            // "December 2026"
+	Short       string  `json:"short"`            // "Dec"
+	Pct         string  `json:"availability_pct"` // (T − I) / T × 100, rounded down to 3 decimals
+	Final       bool    `json:"final"`
+	ImpactMin   float64 `json:"impact_minutes"`
+	DownMin     int     `json:"down_minutes"`
+	DegradedMin int     `json:"degraded_minutes"`
+	TotalMin    int     `json:"total_minutes"`
+	ElapsedMin  int     `json:"elapsed_minutes"`
+	DataEnd     int64   `json:"data_end"` // unix: end of the newest minute counted
+}
+
+func newMonthFigureView(m slo.MonthAvailability) *monthFigureView {
+	t := time.Unix(m.Start, 0).UTC()
+	return &monthFigureView{
+		Month: t.Format(monthlyPathFmt), Label: t.Format(monthlyTitleFmt), Short: t.Format("Jan"),
+		Pct: m.PctText(), Final: m.Final, ImpactMin: m.ImpactMin(),
+		DownMin: m.DownMin, DegradedMin: m.DegradedMin, TotalMin: m.TotalMin,
+		ElapsedMin: m.ElapsedMin, DataEnd: m.DataEnd,
+	}
 }

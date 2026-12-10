@@ -412,17 +412,20 @@ func (s *server) handleStatus(w http.ResponseWriter, r *http.Request) {
 
 // component is one package: headline from its best vantage + the per-vantage detail.
 type component struct {
-	Package        string        `json:"package"`
-	DisplayName    string        `json:"display_name"` // name to show; equals Package when unmapped
-	Status         string        `json:"status"`
-	DefaultVantage string        `json:"default_vantage"`
-	ResponseMsAvg  float64       `json:"response_ms_avg"`
-	SuccessPct     float64       `json:"success_pct"`
-	Samples        uint64        `json:"samples"`
-	UptimePct      float64       `json:"uptime_pct"`
-	DegradedMs     float64       `json:"degraded_ms"` // effective Degraded threshold (display)
-	Bars           []slo.Bar     `json:"bars"`
-	Vantages       []vantageView `json:"vantages"`
+	Package        string  `json:"package"`
+	DisplayName    string  `json:"display_name"` // name to show; equals Package when unmapped
+	Status         string  `json:"status"`
+	DefaultVantage string  `json:"default_vantage"`
+	ResponseMsAvg  float64 `json:"response_ms_avg"`
+	SuccessPct     float64 `json:"success_pct"`
+	Samples        uint64  `json:"samples"`
+	UptimePct      float64 `json:"uptime_pct"`  // the window's minutes with data only; not shown, not the SLA figure
+	DegradedMs     float64 `json:"degraded_ms"` // effective Degraded threshold (display)
+	// Month is the SLA figure shown on the card: the current month's (T − I) / T
+	// (monthFigure), absent while there is none.
+	Month    *monthFigureView `json:"month,omitempty"`
+	Bars     []slo.Bar        `json:"bars"`
+	Vantages []vantageView    `json:"vantages"`
 }
 
 type vantageView struct {
@@ -454,6 +457,7 @@ func (s *server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	}
 	comps := make([]component, 0, len(prs))
 	statuses := make([]string, 0, len(prs))
+	now := s.monthly.clock()
 	for _, pr := range prs {
 		views := make([]vantageView, len(pr.Vantages))
 		for i, vr := range pr.Vantages {
@@ -471,6 +475,9 @@ func (s *server) handleOverview(w http.ResponseWriter, r *http.Request) {
 			Samples: pr.Samples, UptimePct: pr.UptimePct, Bars: pr.Bars, Vantages: views,
 			DegradedMs: s.cfg.SLO.DegradedThresholdFor(pr.Package),
 		})
+		if m, ok := s.monthFigure(pr.Package, pr.Bars, now); ok {
+			comps[len(comps)-1].Month = newMonthFigureView(m)
+		}
 		statuses = append(statuses, pr.Status)
 	}
 	status, label := slo.Overall(statuses)

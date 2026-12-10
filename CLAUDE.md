@@ -160,11 +160,17 @@ Shared `internal/` packages:
   manual entries). Threshold comparisons are exact on integers (`AvailabilityBelow`, `Below`:
   `Impact2` = 2I is an integer; 99.9% of a 31-day month allows 44.64 impact minutes, so 44 down
   minutes pass and 45 fail); display rounds DOWN (`FloorPct`, 3 decimals), never before a
-  comparison. A running month also has so-far (E − I)/E (E = minutes begun, current one included)
-  and coverage (monitored / E, or / T once ended); a month is final at its end + 6 h
-  (`MonthFinalAfter`). The rollups' `UptimePct` is a different, short-window display figure
-  (overview, `/weekly`, package pages): (withData − Down − ½·Degraded)/withData, rounded to 2
-  decimals; never compare it with an SLA threshold. The SLA
+  comparison. A running month also has so-far (E − I)/E (E = classified minutes, month start to
+  `DataEnd`, the end of the newest bar: the minute in progress and a race-dropped newest minute are not
+  counted) and coverage (monitored / E, or / T once ended); a month is final at its end + 6 h
+  (`MonthFinalAfter`). `WithTail` extends a running month with newer contiguous bars and refuses a gap.
+  **One SLA percentage on every page (owner decision 2026-12-10):** the current month's (T − I)/T is
+  the only percentage shown on the overview cards, the package pages and `/weekly`
+  (`cmd/website` `monthFigure`: the current month's cache, plus, on the cards, the overview window's
+  bars after its `DataEnd`), and `/monthly` shows it per month. Within a month it only goes down (late
+  rows correcting a counted minute aside). No short-window percentage is shown; the rollups'
+  `UptimePct` ((withData − Down − ½·Degraded)/withData) survives only as `uptime_pct` in
+  `/api/overview` for API clients; never compare it with an SLA threshold. The SLA
   *latency* metric is the response time (`MinutesSQL` selects `avg(ttfb_ms)`), NOT connect-ms;
   availability/Down is still based on connect `success`. The **package** verdict, bars, uptime,
   incidents and alerts are best-vantage (home) based: the latency-Degraded verdict reads only the
@@ -226,8 +232,10 @@ not cached; the ClickHouse hostname must never be). It caches by the origin head
 
 - **`/`** is the status page: legend at the top, one card per product with a status square, the
   display name (`name` from the `packages` list, else the short key) as a stretched link to `/<package>`,
-  vantage chips, the status pill, uptime, and the footer text
-  `marked degraded above N ms` (N = that package's effective Degraded threshold). Row order: name,
+  vantage chips, the status pill, and the footer: `90m ago`, `marked degraded above N ms` (N = that
+  package's effective Degraded threshold) and the month figure, e.g. `Dec 99.991% · now` (from the
+  component's `month`; a link to `/monthly/YYYY-MM` above the stretched link, with the formula in its
+  title; absent while the server has no figure). Row order: name,
   spacer, chips, status pill, so the pill is at the right and the chips sit left of it (the server-rendered first version has no chips; `app.js` adds them). Status labels
   are padded from the left to 11 characters so they right-align; chip milliseconds are right-aligned in
   4 characters plus `ms` using non-breaking spaces (values above 9999 are shown as they are). Chips never navigate;
@@ -239,8 +247,8 @@ not cached; the ClickHouse hostname must never be). It caches by the origin head
   before the window show from the first displayed block) and then keeps the last 90 blocks of each package.
   If the NEWEST minute has no data (package bars), the newest block is dropped too (race), the rest from the
   oldest end. The same blocks are dropped from the package bars and from every
-  vantage's bars. Status, age and uptime of the package and of each vantage are recomputed from the 90
-  kept blocks (statuses are not re-classified). Only the overview bars use this: `/api/series`,
+  vantage's bars. Status, age and `uptime_pct` (API only, not shown) of the package and of each vantage
+  are recomputed from the 90 kept blocks (statuses are not re-classified). Only the overview bars use this: `/api/series`,
   `/api/scenarios`, `/incidents` (30 days), the SSR index (15 min) and the worker's Fetch are unchanged.
   **Owner rule:** the trim is for a RACE, not for data problems. The newest minute is dropped only because
   its data has not been filled yet. Every other empty minute is a real problem and is shown as no data,
@@ -273,7 +281,7 @@ not cached; the ClickHouse hostname must never be). It caches by the origin head
   (`ul.keys`) explaining the status squares, bar colours, vantage chips and the filter,
   the split bar, the degraded rule, "down" and the best-vantage star. The first server-rendered version
   contains only the name, the degraded threshold and the legend; the status square, status pill, chips,
-  bars and uptime appear once `app.js` loads. On this page the card's name is plain text (not a link) and
+  bars and month figure appear once `app.js` loads; the legend explains the month figure. On this page the card's name is plain text (not a link) and
   a click on the bars does nothing. Then the response-time chart (proxy vs direct) with HTML axis
   labels, chart vantage chips and scenarios (last 10 min, proxy vs direct), unchanged; links to `/`
   and to `/incidents?package=<name>`.
@@ -296,7 +304,11 @@ not cached; the ClickHouse hostname must never be). It caches by the origin head
 - **Timers (`web/app.js`).** The index refreshes `/api/overview` every 15 s; the detail page refreshes
   series and scenarios every 30 s. Intent: only while the tab is visible. Actual: both `setInterval`s keep
   ticking while the tab is hidden and the tick skips the request; a `visibilitychange` to visible reloads at once.
-- **`/api/overview`** components carry `degraded_ms` (the effective threshold; 50 when unset).
+- **`/api/overview`** components carry `degraded_ms` (the effective threshold; 50 when unset) and
+  `month` (`monthFigure`: `month`, `label`, `short`, `availability_pct` as text rounded down to 3
+  decimals, `final`, impact/down/degraded/total/elapsed minutes, `data_end`), omitted while there is
+  none: nothing cached for the current month and the window not reaching the month's start, or a gap
+  between the cached month and the window (the monthly refresh failing for over ~85 min).
 - **`/incidents`**: one toggle chip per package; dimmed = not in the filter, highlighted = in it, several
   may be on, none on = all rows. Filtering is client-side on each row's `data-pkg`. `?package=` is read
   by the JS and used only if it matches a chip; the server ignores it. Chips are sorted down first, then
@@ -317,9 +329,9 @@ not cached; the ClickHouse hostname must never be). It caches by the origin head
   Each row's figure is the SLA's Monthly Availability (`slo.MonthAvailabilityFromBars` over the
   rollup's bars at the refresh time): the month figure (T − I)/T with "(not final)" until the month's
   end + 6 h, plus "so far" (E − I)/E while the month runs, the impact minutes and the coverage; the
-  intro states the formula and "Not final until <end + 6 h> UTC" or "These figures are final." The
-  pooled "All products" line is the minutes-with-data summary, labelled as such. The formula is also
-  published in `/api/meta` (`availability`, next to `slo`).
+  intro states the formula and "Not final until <end + 6 h> UTC" or "These figures are final." No
+  pooled "All products" percentage is shown (on `/weekly` neither). The formula is also published in
+  `/api/meta` (`availability`, next to `slo`).
   Minutes come from `slo.RollupPackagesRange` (same classification, DegradedForMin warm-up minutes
   before the month cut, overview race rule while the month is open, its last minute included), fetched
   one package group (short + alt) at a time because a month is ~1M minute rows. Caches, all checked by

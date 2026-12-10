@@ -44,6 +44,7 @@
       <li><span class="k">split bar</span> <i class="bar split"><span class="half" data-status="operational"></span><span class="half van" data-status="degraded"></span></i> with a vantage selected: upper half = package status, lower half = that vantage's status (thin border).</li>
       <li><span class="k">degraded</span> "marked degraded above {{.DegradedMs}} ms": the package is degraded when its best vantage's average response time stays above {{.DegradedMs}} ms for {{.DegradedForMin}} consecutive minutes; one vantage above {{.DegradedMs}} ms is not enough on its own.</li>
       <li><span class="k">down</span> a minute in which no vantage can connect.</li>
+      <li><span class="k">month</span> the figure at the bottom right, e.g. "Dec 99.991%", is the SLA's Monthly Availability of the current month as it stands: (every minute of the month &minus; Down minutes &minus; &frac12; &times; Degraded minutes) &divide; every minute of the month, a minute without data counting as available, rounded down. It is the same figure on every page and can only go down during the month (a late correction aside); the <a href="/monthly">monthly page</a> has the detail.</li>
       <li><span class="k">★</span> the star on a chip marks the best vantage (lowest latency), used for the package verdict.</li>
     </ul>
 

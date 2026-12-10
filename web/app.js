@@ -158,8 +158,8 @@ function initCards(host, only) {
   if (fb) fb.watchLayout(host, layoutBars);
 
   // v = the chosen vantage (undefined = none). It only adds that vantage's lower
-  // half to each bar; the status square, the status word and the uptime are
-  // always the package's.
+  // half to each bar; the status square, the status word and the month figure
+  // are always the package's.
   // lay = the card's last computed bar layout (none before the first draw: the
   // stylesheet's minimum size applies until layoutBars has measured the row).
   function cardHTML(c, v, win, lay) {
@@ -185,7 +185,15 @@ function initCards(host, only) {
              `aria-pressed="${on ? "true" : "false"}" title="${esc(title)}"><span class="vmark" aria-hidden="true">${best ? "★" : NBSP}</span><span class="vn">${esc(shortV(vv.vantage))}</span> <span class="vms">${med}</span></button>`;
     }).join("");
 
-    const uptime = c.uptime_pct;
+    // The SLA figure: the current month's Monthly Availability, (T − I) / T over
+    // every minute of the month, the same figure as /weekly and /monthly. The
+    // window's own uptime_pct is not shown (a short window has no SLA meaning).
+    const mo = c.month && typeof c.month.availability_pct === "string" ? c.month : null;
+    const moText = mo ? `${mo.short} ${mo.availability_pct}%` : "";
+    const moTitle = mo
+      ? `Monthly Availability, ${mo.label}${mo.final ? "" : " (not final)"}: (T − I) / T, T = ${mo.total_minutes} minutes, ` +
+        `I = ${mo.down_minutes} down + ½ × ${mo.degraded_minutes} degraded minutes; a minute without data counts as available`
+      : "";
     // Footer middle slot: the package's Degraded threshold (a fixed fact about the
     // product, not a reading). Omitted when the API sends no usable value.
     const dms = Number(c.degraded_ms);
@@ -203,8 +211,8 @@ function initCards(host, only) {
       `<div class="comp-bot">` +
         `<span class="left">${win}m ago</span>` +
         `<span class="mid">${mid}</span>` +
-        // No uptime value for a window without a single data minute.
-        `<span class="right">${barSeries(c.bars).some((b) => statusKey(b) !== "no_data") ? `uptime ${(uptime ?? 100).toFixed(1)}% · ` : ""}now</span>` +
+        // No figure while the server has none (warming up).
+        `<span class="right">${mo ? `<a class="plain" href="/monthly/${esc(mo.month)}" title="${esc(moTitle)}">${esc(moText)}</a> · ` : ""}now</span>` +
       `</div>`;
   }
 

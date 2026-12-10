@@ -1,7 +1,8 @@
 package main
 
-// /weekly: the last 7 days of every package as 84 blocks of 2 hours, the 7-day
-// uptime and the newest Down/Degraded events.
+// /weekly: the last 7 days of every package as 84 blocks of 2 hours, each
+// package's SLA figure (the current month's Monthly Availability, monthFigure: a
+// 7-day percentage is not shown) and the newest Down/Degraded events.
 //
 // Why no SQL aggregation: the minute classification is stateful (the consecutive
 // degraded run, per-package thresholds, the cross-vantage Down rule, warm-up) and
@@ -38,7 +39,7 @@ const (
 )
 
 const weeklyJSONLD = `[
-{"@context":"https://schema.org","@type":"WebPage","name":"FlashProxy SLA - Last 7 Days","url":"https://status.flashproxy.com/weekly","description":"Availability of every FlashProxy product over the last 7 days in 2-hour blocks, with the 7-day uptime and the downtime and degradation events of the week."}
+{"@context":"https://schema.org","@type":"WebPage","name":"FlashProxy SLA - Last 7 Days","url":"https://status.flashproxy.com/weekly","description":"Availability of every FlashProxy product over the last 7 days in 2-hour blocks, with each product's monthly availability and the downtime and degradation events of the week."}
 ]`
 
 // blockEvent is one incident's share of a block.
@@ -278,9 +279,9 @@ func buildRow(pr slo.PackageRollup, cfg Config, blocks []weeklyBlock, openEnd st
 }
 
 // overallUptime pools the minutes of every package with data:
-// (withData − Down − ½·Degraded) / withData over the minutes with data only. It
-// is a summary, not an SLA figure (the SLA's Monthly Availability divides by every
-// minute of the month, see slo.MonthAvailability).
+// (withData − Down − ½·Degraded) / withData over the minutes with data only. The
+// pages use only whether any package has data (OverallHasData, for the banner);
+// the percentage is not shown (the one SLA percentage is monthFigure's).
 func overallUptime(rows []weeklyRow) (string, bool) {
 	var withData, down, deg int
 	for _, r := range rows {
@@ -453,6 +454,25 @@ type weeklyView struct {
 	JSONLD    template.JS
 
 	DegradedForMin int // degradedForMin, for the intro text
+
+	// The figure beside each row: the current month's Monthly Availability
+	// (monthFigure), keyed by package; a package without one shows none.
+	Figures    map[string]*slo.MonthAvailability
+	MonthTitle string // "December 2026"
+	MonthShort string // "Dec"
+	MonthPath  string // /monthly/2026-12
+	MonthAsOf  string // refresh time of the month's data; "" when there is none
+}
+
+// monthFigures is every row's month figure from the current month's cache.
+func (s *server) monthFigures(rows []weeklyRow, now time.Time) map[string]*slo.MonthAvailability {
+	out := make(map[string]*slo.MonthAvailability, len(rows))
+	for _, r := range rows {
+		if m, ok := s.monthFigure(r.Package, nil, now); ok {
+			out[r.Package] = &m
+		}
+	}
+	return out
 }
 
 // handleWeekly serves the cached value. It never queries.
@@ -471,6 +491,13 @@ func (s *server) handleWeekly(w http.ResponseWriter, r *http.Request) {
 		JSONLD:   template.JS(weeklyJSONLD),
 
 		DegradedForMin: degradedForMin(s.cfg),
+	}
+	now := s.monthly.clock()
+	cur := monthStart(now)
+	v.Figures = s.monthFigures(d.Rows, now)
+	v.MonthTitle, v.MonthShort, v.MonthPath = cur.Format(monthlyTitleFmt), cur.Format("Jan"), monthPath(cur)
+	if md, ok := s.monthly.get(); ok && md.MonthStart == cur.Unix() {
+		v.MonthAsOf = md.FetchedAt.UTC().Format(weeklyTimeFmt)
 	}
 	if d.WindowEnd != 0 { // zero = no rollup rows or no bars: no window to name
 		v.WindowEnd = time.Unix(d.WindowEnd, 0).UTC().Format(weeklyTimeFmt)

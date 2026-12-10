@@ -84,11 +84,13 @@ contract can't drift:
   minute without monitoring data counts as available. Comparisons with a threshold are exact
   (99.9% of a 31-day month allows 44.64 impact minutes: 44 down minutes pass, 45 do not); figures are
   rounded down for display only. While a month runs, `/monthly` also shows the figure so far
-  ((minutes elapsed − Impact) / minutes elapsed) and the coverage (minutes with data / minutes
-  elapsed); a month is final 6 hours after it ends.
-- The **uptime** on the overview cards, package pages and `/weekly` is a short-window display figure
-  over the minutes with data only: (minutes with data − Down − ½·Degraded) / minutes with data × 100.
-  It is not the SLA's monthly figure.
+  ((minutes measured − Impact) / minutes measured, up to the newest measured minute) and the coverage
+  (minutes with data / minutes measured); a month is final 6 hours after it ends.
+- This is the **only percentage the site shows**: the overview cards, package pages and `/weekly`
+  show the current month's figure as it stands (e.g. `Dec 99.991%`), and `/monthly` shows it per
+  month. Within a month it can only go down (a late correction aside). No percentage is shown for a
+  short window; `/api/overview` still returns the 90-minute `uptime_pct` (minutes with data only) for
+  API clients, next to each component's `month` figure.
 
 The exact thresholds are published at `/api/meta`, so the verdict is reproducible from
 data — not just from the source.
@@ -160,10 +162,10 @@ password hashes) — see `deploy/clickhouse-deploy-prompt.md`.
 - **`/`** — server-rendered status page (crawlable; Organization + WebSite + FAQ JSON-LD). One card per product: display name (links to `/<package>`), vantage chips, status pill at the right; the footer reads "marked degraded above N ms". The card shows 90 one-minute blocks (the overview fetches blocks + DegradedForMin + 1 minutes (96 by default), classifies them all, then keeps the last 90 blocks; the newest block is dropped too if its minute has no data yet (a race); every other empty minute is shown as no data, never hidden); the blocks are never stretched: their width and gap are whole device pixels chosen from the card width, and the row is centred. By default the bars are the package bars and the chips are dimmed; clicking a chip shows that vantage's bars (each bar split: package above, vantage below), clicking it again clears the filter.
 - **`/<package>`** — server-rendered detail page per product: the same product card as `/` (live, refreshed every 15 s; its name is not a link), a legend explaining the squares, bars, chips, split bar, degraded rule, "down" and the best-vantage star, then the chart, vantage chips and last-10-min scenarios. Unknown names (no probe rows in the last 7 days) return 404. An old key (`alt` of a product) redirects (302) to its short key.
 - **`/incidents`** — downtime and degradation history; client-side package filter chips.
-- **`/weekly`** — every product over the last 7 days in 2-hour blocks, with the 7-day uptime and the week's events.
+- **`/weekly`** — every product over the last 7 days in 2-hour blocks, with each product's current-month figure and the week's events.
 - **`/monthly/YYYY-MM`** — every product over one calendar month (UTC) in 8-hour blocks, with each product's Monthly Availability (labelled not final until 6 hours after the month ends), the figure so far while the month runs and the coverage. Every month from the first month with data (within the 400-day retention) to the current one is served, with a month selector; `/monthly` redirects to the current month.
 - **`/sla`** — server-rendered Service Level Agreement (crawlable; FAQ JSON-LD).
-- **`/api/overview`** — per-product, per-vantage status + 90-block uptime (blocks + DegradedForMin + 1 minutes fetched (96 by default), all classified, then the last 90 blocks kept per package), with the best vantage marked; each component carries `degraded_ms` (its effective Degraded threshold).
+- **`/api/overview`** — per-product, per-vantage status, the current-month figure (`month`) + 90-block bars and `uptime_pct` (blocks + DegradedForMin + 1 minutes fetched (96 by default), all classified, then the last 90 blocks kept per package), with the best vantage marked; each component carries `degraded_ms` (its effective Degraded threshold).
 - **`/api/series?package=&vantage=&minutes=`** — network-RTT and proxy-connect time series.
 - **`/api/scenarios?package=&vantage=`** — per-scenario stats (proxy vs `_direct`).
 - **`/api/ledger`** — integrity-ledger chain heads + recent signed checkpoints + verify command.

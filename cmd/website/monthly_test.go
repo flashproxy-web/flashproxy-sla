@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -278,7 +279,7 @@ func TestMonthlyAvailabilityRunning(t *testing.T) {
 		t.Fatalf("cached: %+v", d)
 	}
 	m := d.Rows[0].Month
-	elapsed := 8*1440 + 720 + 1
+	elapsed := 8*1440 + 720 // to 12:00: the minute in progress has no rows and is not counted
 	if m.TotalMin != 44640 || m.ElapsedMin != elapsed || m.MonitoredMin != 10 || m.DownMin != 4 || m.Impact2 != 8 || m.Final {
 		t.Fatalf("month = %+v", m)
 	}
@@ -292,19 +293,18 @@ func TestMonthlyAvailabilityRunning(t *testing.T) {
 	body := wkGet(s, "/monthly/2026-12").Body.String()
 	for _, want := range []string{
 		`<span class="wk-up" title="Monthly Availability, (T &minus; I) / T: T = 44640 minutes, I = 4 down + &frac12; &times; 0 degraded minutes">99.991% (not final)</span>`,
-		"so far 99.967% &middot; 4 impact min (4 down, 0 degraded) &middot; coverage 0.0% of 12241 elapsed minutes",
+		"so far 99.967% &middot; 4 impact min (4 down, 0 degraded) &middot; coverage 0.0% of 12240 measured minutes",
 		"every minute of December 2026 (UTC, 44640 minutes)",
 		"a minute without monitoring data counts as available",
 		"The month is still running",
 		"<strong>Not final until 2027-01-01 06:00 UTC.</strong>",
 		`aria-label="Availability of ISP, December 2026, 99.991%"`,
-		"All products, monitored minutes only: 60.00% (pooled by minute, not an SLA figure)",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("/monthly/2026-12 lacks %q", want)
 		}
 	}
-	if strings.Contains(body, ">60.00%<") || strings.Contains(body, "ZgotmplZ") {
+	if strings.Contains(body, "60.00%") || strings.Contains(body, "All products") || strings.Contains(body, "ZgotmplZ") {
 		t.Errorf("/monthly/2026-12 shows the minutes-with-data uptime as the figure, or an escaping failure")
 	}
 }
@@ -564,5 +564,82 @@ func TestMonthNav(t *testing.T) {
 		if got := labels(items); got != c.want || prev != c.prev || next != c.next {
 			t.Errorf("shown %s: %q prev %q next %q, want %q %q %q", c.shown.Format(monthlyPathFmt), got, prev, next, c.want, c.prev, c.next)
 		}
+	}
+}
+
+// monthFigure: the cached current month extended with the live window; a gap
+// between them, or nothing cached and a window that does not reach the month's
+// start, gives no figure; at the month's turn the window alone covers the month.
+func TestMonthFigure(t *testing.T) {
+	now := time.Date(2026, 12, 9, 12, 0, 30, 0, time.UTC)
+	s := &server{monthly: newMonthlyCache(func() time.Time { return now })}
+	if _, ok := s.monthFigure("isp", nil, now); ok {
+		t.Errorf("figure before the month is cached")
+	}
+	cached := time.Date(2026, 12, 9, 11, 55, 0, 0, time.UTC).Unix() // cache data end
+	base := slo.MonthAvailabilityFromBars(wkBars(mDec, int((cached-mDec)/60), "operational"), mDec, mJan, now)
+	s.monthly.val = &weeklyData{FetchedAt: now, MonthStart: mDec, Rows: []weeklyRow{{Package: "isp", Month: &base}}}
+
+	if m, ok := s.monthFigure("isp", nil, now); !ok || m != base {
+		t.Errorf("no tail: %v %+v", ok, m)
+	}
+	if _, ok := s.monthFigure("dc", nil, now); ok {
+		t.Errorf("figure for a package the month does not list")
+	}
+	// The overview's 90 minutes, to 11:59, two down minutes after the cache.
+	win := wkBars(cached-85*60, 90, "operational")
+	win[86].Status, win[87].Status = "down", "down" // 11:56, 11:57
+	win[10].Status = "down"                         // before the cache's data end: already counted there
+	m, ok := s.monthFigure("isp", win, now)
+	if !ok || m.DownMin != 2 || m.DataEnd != cached+5*60 || m.PctText() != "99.995" {
+		t.Errorf("with the window: %v %+v %s", ok, m, m.PctText())
+	}
+	// The cache 2 hours old (refresh failing): the window leaves a gap, no figure.
+	if _, ok := s.monthFigure("isp", wkBars(cached+30*60, 90, "operational"), now); ok {
+		t.Errorf("gap accepted")
+	}
+	// The month turned, January not cached yet: the window covers it from its start.
+	jan := time.Unix(mJan+20*60, 0)
+	jwin := wkBars(mJan-70*60, 90, "operational")
+	jwin[80].Status = "down" // 00:10 on Jan 1
+	if m, ok := s.monthFigure("isp", jwin, jan); !ok || m.Start != mJan || m.DownMin != 1 || m.ElapsedMin != 20 {
+		t.Errorf("month turn: %v %+v", ok, m)
+	}
+	if _, ok := s.monthFigure("isp", wkBars(mJan+60, 10, "operational"), time.Unix(mJan+2*3600, 0)); ok {
+		t.Errorf("month turn, window not reaching the month's start: a figure")
+	}
+	// The JSON view of the card.
+	v := newMonthFigureView(m)
+	if v.Month != "2026-12" || v.Short != "Dec" || v.Label != "December 2026" || v.Pct != "99.995" || v.TotalMin != 44640 || v.Final {
+		t.Errorf("view %+v", v)
+	}
+}
+
+// /api/overview carries each card's month figure: the cached month extended with
+// the overview window (real clock: the overview rolls up at time.Now).
+func TestOverviewMonthFigure(t *testing.T) {
+	s := chromeServer(t)
+	chStub(t, s, func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, `{"data":[]}`) })
+	now := time.Now()
+	s.monthly.now = func() time.Time { return now }
+	from, to := slo.MonthBounds(now)
+	// Cached to 30 minutes ago (or the month's start): the window reaches back past it.
+	upto := max(from, now.Unix()-now.Unix()%60-30*60)
+	base := slo.MonthAvailabilityFromBars(wkBars(from, int((upto-from)/60), "operational"), from, to, now)
+	s.monthly.val = &weeklyData{FetchedAt: now, MonthStart: from, Rows: []weeklyRow{{Package: "datacenter", Month: &base}}}
+
+	w := serve(s, "/api/overview")
+	var got struct {
+		Components []struct {
+			Package string           `json:"package"`
+			Month   *monthFigureView `json:"month"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || len(got.Components) != 1 {
+		t.Fatalf("%d %v %s", w.Code, err, w.Body.String())
+	}
+	m := got.Components[0].Month
+	if m == nil || m.Pct != "100.000" || m.Month != time.Unix(from, 0).UTC().Format(monthlyPathFmt) || m.DataEnd <= upto {
+		t.Errorf("month figure %+v (cache to %d)", m, upto)
 	}
 }

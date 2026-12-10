@@ -21,10 +21,12 @@
 //     minute of the calendar month (UTC); a minute without data counts as
 //     available. See MonthAvailability (month.go).
 //
-// The UptimePct of a rollup (the 90-minute overview, /weekly, the package pages)
-// is a different, short-window display figure: (minutes_with_data − Impact) /
-// minutes_with_data × 100, rounded to 2 decimals. It is not the SLA's monthly
-// figure and must not be compared with an SLA threshold.
+// The Monthly Availability is the only percentage the website shows (the current
+// month's on the cards, package pages and /weekly). The UptimePct of a rollup is
+// a different, short-window figure, (minutes_with_data − Impact) /
+// minutes_with_data × 100, rounded to 2 decimals, kept only as /api/overview's
+// uptime_pct; it is not the SLA's monthly figure and must not be compared with
+// an SLA threshold.
 //
 // RollupPackages()/Fetch are the authoritative cross-vantage path; rollupSeries/
 // Rollup/Evaluator are the per-vantage building blocks they reduce, and Eval is the

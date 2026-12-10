@@ -20,8 +20,8 @@ package main
 // minute without data counting as available; while the month runs also the
 // figure so far, (E − I) / E, and the coverage. Figures are rounded down for
 // display and are not final until the month's end + slo.MonthFinalAfter; a past
-// month is refreshed until then and kept as it is afterwards. The pooled "All
-// products" line stays the minutes-with-data summary.
+// month is refreshed until then and kept as it is afterwards. The current month's
+// rows are also the base of the figure every other page shows (monthFigure).
 
 import (
 	"context"
