@@ -788,3 +788,31 @@ func TestWeeklyMonthFigure(t *testing.T) {
 		t.Errorf("/weekly shows a 7-day percentage")
 	}
 }
+
+// Month data older than monthlyStale makes /weekly stale too: the warning and
+// no-store, as /monthly; a fresh month does not.
+func TestWeeklyMonthStale(t *testing.T) {
+	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	cfg := Config{Packages: []slo.Package{{Short: "isp", Name: "ISP"}}}
+	s := wkServer(t, cfg, func() time.Time { return now })
+	from := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC).Unix()
+	ma := slo.MonthAvailabilityFromBars(wkBars(from, 100, "operational"), from, time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC).Unix(), now)
+	if err := s.weekly.refresh(context.Background(), func(context.Context) (*weeklyData, error) {
+		return buildWeekly([]slo.PackageRollup{{Package: "isp", Bars: wkBars(wkT0, weeklyWindowMin, "operational")}}, cfg), nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		age   time.Duration
+		stale bool
+	}{{monthlyStale, false}, {monthlyStale + time.Minute, true}} {
+		s.monthly = &weeklyCache{now: func() time.Time { return now }, val: &weeklyData{
+			FetchedAt: now.Add(-c.age), MonthStart: from, Rows: []weeklyRow{{Package: "isp", Month: &ma}},
+		}}
+		w := wkGet(s, "/weekly")
+		warn := strings.Contains(w.Body.String(), "Refresh is failing")
+		if cc := w.Header().Get("Cache-Control"); warn != c.stale || (cc == errorCacheControl) != c.stale {
+			t.Errorf("month data %v old: warning %v, Cache-Control %q; want stale %v", c.age, warn, cc, c.stale)
+		}
+	}
+}

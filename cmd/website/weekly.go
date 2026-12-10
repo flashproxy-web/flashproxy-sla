@@ -450,7 +450,7 @@ type weeklyView struct {
 	SiteURL   string
 	AsOf      string
 	WindowEnd string // "" when no package has a bar (the template then omits it)
-	Stale     bool   // refresh has been failing for longer than weeklyStaleAfter
+	Stale     bool   // the weekly refresh failing for longer than weeklyStaleAfter, or the month's for longer than monthlyStale
 	JSONLD    template.JS
 
 	DegradedForMin int // degradedForMin, for the intro text
@@ -498,6 +498,11 @@ func (s *server) handleWeekly(w http.ResponseWriter, r *http.Request) {
 	v.MonthTitle, v.MonthShort, v.MonthPath = cur.Format(monthlyTitleFmt), cur.Format("Jan"), monthPath(cur)
 	if md, ok := s.monthly.get(); ok && md.MonthStart == cur.Unix() {
 		v.MonthAsOf = md.FetchedAt.UTC().Format(weeklyTimeFmt)
+		// The figures come from the month's cache: when its refresh is failing,
+		// the page is stale too (warning, no-store), as /monthly is.
+		if now.Sub(md.FetchedAt) > monthlyStale {
+			v.Stale = true
+		}
 	}
 	if d.WindowEnd != 0 { // zero = no rollup rows or no bars: no window to name
 		v.WindowEnd = time.Unix(d.WindowEnd, 0).UTC().Format(weeklyTimeFmt)
