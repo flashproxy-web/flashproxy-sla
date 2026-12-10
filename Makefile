@@ -1,4 +1,4 @@
-.PHONY: build origin worker website verify keygen vet test up demo clean
+.PHONY: build origin worker website verify keygen vet test test-race up demo clean
 
 build: origin worker website verify keygen
 
@@ -22,6 +22,10 @@ vet:
 
 test:
 	go test ./...
+
+# The worker's flusher is concurrent: CI runs this one.
+test-race:
+	go test -race ./...
 
 up:
 	docker compose up --build

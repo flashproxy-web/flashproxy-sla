@@ -1,9 +1,11 @@
 name: ci
 
-# Push runs on every branch (main included). Same-repo PRs are skipped: their branch is
-# already covered by the push run. Fork PRs run here.
+# One run per commit: main is tested on push, every other branch through its
+# pull request (which checks the PR merged into main). A branch with no PR is
+# not tested until one is opened; workflow_dispatch covers a manual run.
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -12,25 +14,34 @@ permissions:
 
 jobs:
   check:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      # Let every leg finish: a cancelled leg shows as a failed run.
+      fail-fast: false
+      matrix:
+        # go.mod = the oldest supported toolchain; stable = what the box builds
+        # production with (/usr/local/go).
+        go: [go.mod, stable]
+    name: check (go ${{ matrix.go }})
     steps:
-      - uses: actions/checkout@v7
+      # Actions are pinned to commit SHAs; Dependabot updates the SHA and the comment.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       # setup-go only installs the toolchain; its cache is off, actions/cache below does it.
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         id: setup-go
         with:
-          go-version-file: go.mod
+          go-version-file: ${{ matrix.go == 'go.mod' && 'go.mod' || '' }}
+          go-version: ${{ matrix.go == 'stable' && 'stable' || '' }}
           cache: false
 
       # Stdlib only: there is no module cache. The build cache is keyed on the Go version
       # and go.mod (+ go.sum if one ever appears); a miss restores the newest previous entry.
       - name: Restore Go build cache
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/go-build
           key: go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum') }}
@@ -45,8 +56,8 @@ jobs:
       - name: vet
         run: make vet
 
-      - name: test
-        run: make test
+      - name: test (-race)
+        run: make test-race
 
       - name: build
         run: make build # CGO_ENABLED=0 -trimpath, all five binaries
@@ -62,7 +73,7 @@ jobs:
       - name: escape analysis (report)
         run: go build -gcflags='-m' ./... 2> escape.txt || true
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: escape-analysis
+          name: escape-analysis-go-${{ matrix.go }}
           path: escape.txt
