@@ -52,7 +52,9 @@ the wrong PID (the proxy) was killed while chasing the port conflict. Do NOT rep
      ```
    - In `users.xml`, ONE admin user `sla_admin` with a **strong 32+ char random password**,
      `<access_management>1</access_management>`, and `<networks><ip>::1</ip><ip>127.0.0.1</ip></networks>`
-     so the admin is reachable only locally.
+     so the admin is reachable only locally. That does NOT keep it off the tunnel: ClickHouse
+     treats any loopback entry as "every address of this host", and cloudflared connects from
+     127.0.0.1. The Cloudflare rule in step 6 is what keeps the admin off the tunnel.
    - **Pin the server timezone to UTC** (the app writes naive-UTC timestamps and
      compares them against `now()`): `<timezone>UTC</timezone>`.
    - **Lock down system tables** so the published reader can't read `system.query_log`
@@ -84,19 +86,32 @@ the wrong PID (the proxy) was killed while chasing the port conflict. Do NOT rep
      `CH_ADMIN_URL/USER/PASS`). It keeps plaintext out of shell history. Use strong
      random passwords for worker/website; for `flashproxy-status-public` use a readable
      token (e.g. `flashproxy-public-ro`) — it is meant to be published.
-6. Install `cloudflared` and expose ONLY the HTTP port publicly as `ch.flashproxy.com`:
+6. First add the WAF custom rule from `deploy/CLICKHOUSE-SETUP.md` §7.1 (Block unless
+   `X-ClickHouse-User` is one of the users that use the tunnel; it matches on the hostname, so it
+   works before the hostname exists). Only then install `cloudflared` and expose ONLY the HTTP port
+   publicly as `ch.flashproxy.com`:
    ```
    cloudflared tunnel login
    cloudflared tunnel create flashproxy-ch
    # ingress: ch.flashproxy.com -> http://127.0.0.1:HTTP_PORT  (config.yml)
    cloudflared tunnel route dns flashproxy-ch ch.flashproxy.com
    ```
-   Run cloudflared as a service. (This is the only thing that makes CH reachable — no
-   inbound firewall ports, TLS handled by Cloudflare, origin IP hidden.)
+   Run cloudflared as a service. (This is the only public way in — workers come over Nebula,
+   never the tunnel — no inbound firewall ports, TLS handled by Cloudflare, origin IP hidden.)
+   Right after it starts, run the admin checks of step 7 (fake passwords) to confirm the rule holds.
+6b. Nebula path for remote workers (`deploy/CLICKHOUSE-SETUP.md` §7.3): ClickHouse stays on
+   loopback; on the box allow `HTTP_PORT/tcp` in the Nebula firewall for group `sla-worker` only,
+   `ufw allow in on nebula1 from <nebula-net> to any port HTTP_PORT proto tcp`, add a `*nat`
+   `PREROUTING -i nebula1 --dport HTTP_PORT -j DNAT --to-destination 127.0.0.1:HTTP_PORT` to
+   `/etc/ufw/before.rules`, and set `net/ipv4/conf/all/route_localnet=1` in `/etc/ufw/sysctl.conf`
+   (never DNAT to 127.0.0.1 on a public interface). Remote workers use
+   `http://<box-nebula-ip>:HTTP_PORT`; a worker `SELECT 1` from a vantage must return `1`.
 7. End-to-end verification (from any machine):
    - `curl https://ch.flashproxy.com/ -H 'X-ClickHouse-User: flashproxy-status-public' -H 'X-ClickHouse-Key: <public-pw>' -d 'SELECT 1'` → `1`
-   - public user INSERT must FAIL; worker user INSERT must SUCCEED; admin must be
-     unreachable via the tunnel (only on loopback).
+   - public user INSERT must FAIL; worker user INSERT through the tunnel must FAIL too
+     (Cloudflare 403; workers write over Nebula, step 6b, never the tunnel); admin must be
+     unreachable via the tunnel: with a FAKE password, `X-ClickHouse-User: sla_admin`, `?user=sla_admin`
+     and `-u sla_admin:x` must each get Cloudflare's 403, not a ClickHouse 516 (§8 #4 of the guide).
    - public user reading **system tables must FAIL**: `... -d 'SELECT * FROM system.users'`
      and `... -d 'SELECT count() FROM system.query_log'` must both be denied. If either
      succeeds, the `select_from_system_db_requires_grant` flag (step 3) is not in effect —
@@ -119,4 +134,5 @@ used to live here drifted out of date):
 - `HTTP_PORT`, `NATIVE_PORT`, and confirmation they're in `ip_local_reserved_ports`
 - The three users + passwords: **worker** (write, PRIVATE), **website** (read, PRIVATE),
   **public** (read, PUBLISHABLE on the status page)
-- Confirmation: public cannot INSERT, worker can; admin only on loopback.
+- Confirmation: public and worker cannot INSERT through the tunnel; workers write over Nebula (rows landing
+  per vantage); admin blocked at Cloudflare (§7.1 rule in place).

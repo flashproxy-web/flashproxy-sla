@@ -20,15 +20,19 @@ Everything below assumes Ubuntu/Debian with systemd and root access.
 ## 0. What you are building
 
 One small, dedicated, single-node ClickHouse holding a few hundred rows/minute of
-synthetic probe data. It is reached **only** over loopback plus a Cloudflare tunnel —
-there is no inbound firewall port and the origin IP stays hidden.
+synthetic probe data. It is reached **only** over loopback, Nebula and a Cloudflare tunnel —
+there is no open inbound firewall port and the origin IP stays hidden.
 
 ```
-workers (3 vantages) ──┐
-                       ├──▶ https://ch.flashproxy.com ──▶ cloudflared ──▶ 127.0.0.1:HTTP_PORT
-website ───────────────┤                                                   (ClickHouse)
-public / auditors ─────┘
+worker + website on the box ─────────────────────────────────────┐
+remote vantage workers ──▶ Nebula (encrypted, 192.168.100.0/24) ─┼──▶ 127.0.0.1:HTTP_PORT
+public / auditors, staff-dash statements                          │     (ClickHouse)
+   ──▶ https://ch.flashproxy.com ──▶ Cloudflare WAF ──▶ cloudflared ┘
 ```
+
+Workers and the website never use the tunnel; only the public reader and the statements
+writer do (§7.1). Remote workers reach the loopback listener through a DNAT on the Nebula
+interface (§7.3).
 
 Four users, separated by what they may touch — this split is the reason the published
 numbers are trustworthy, so preserve it:
@@ -39,7 +43,7 @@ numbers are trustworthy, so preserve it:
 | `flashproxy-status-website` | `sla_reader` | SELECT on `sla.*` |
 | `flashproxy-status-public` | `sla_reader` | SELECT on `sla.*`, resource-capped, **password published** |
 | `flashproxy-status-statements` | `sla_statements_writer` | SELECT + INSERT on `sla.incident_statements` **only** |
-| `sla_admin` | — | everything, **loopback only**, never via the tunnel |
+| `sla_admin` | — | everything, **loopback only**; kept off the tunnel by the Cloudflare rule (§7.1), not by `<networks>` |
 
 ### Sizing
 
@@ -227,6 +231,14 @@ that are easy to skip and expensive to omit.
 Because `user_directories` points at this file, **only the users defined here exist** —
 there is no packaged `default` user to disable. Define exactly one admin, loopback-only.
 
+**Loopback is not a boundary against the tunnel.** ClickHouse does not compare a loopback
+`<networks>` entry (`127.0.0.1`, `::1`, anything in `127/8`) as an address: it allows every
+address of the host (`AllowedClientHosts`: a loopback entry sets `local_host`, matched with
+`getifaddrs()`). cloudflared runs on this box and connects from `127.0.0.1`, so every request
+through the tunnel matches the admin's loopback entry, and only the password stands between the
+internet and `sla_admin` (checked on the live box, 2026-12-09, ClickHouse 26.8). No `<networks>`
+value changes that. The boundary is the Cloudflare rule in §7.1.
+
 Generate a 32+ character password and its hash:
 
 ```bash
@@ -252,7 +264,8 @@ printf '%s' "$ADMIN_PW" | sha256sum       # take the hex, no trailing dash
         <sla_admin>
             <password_sha256_hex>__PASTE_THE_SHA256_HEX__</password_sha256_hex>
             <access_management>1</access_management>
-            <!-- Loopback only: the admin must never be reachable through the tunnel. -->
+            <!-- Loopback = any address of this host, the tunnel's 127.0.0.1 included.
+                 The Cloudflare rule (7.1) keeps the admin off the tunnel. -->
             <networks>
                 <ip>127.0.0.1</ip>
                 <ip>::1</ip>
@@ -402,8 +415,49 @@ the root-only env files in `/opt/flashproxy/sla` (`worker.env`, `website.env`), 
 
 ## 7. Expose it through Cloudflare
 
-The tunnel is the only thing that makes ClickHouse reachable: no inbound ports, TLS
+The tunnel is the only public way in (workers come over Nebula, §0): no inbound ports, TLS
 terminated by Cloudflare, origin IP hidden.
+
+### 7.1 Cloudflare rule: only the tunnel's own users get through
+
+Create this **first**, before 7.2: the rule matches on `http.host`, so it works before the hostname
+exists, and the admin is never exposed. One WAF custom rule on the zone, action **Block**:
+
+```
+(http.host eq "ch.flashproxy.com")
+and not (http.request.uri.path eq "/ping" and http.request.method in {"GET" "HEAD"})
+and (
+  len(http.request.headers["x-clickhouse-user"]) eq 0
+  or not all(http.request.headers["x-clickhouse-user"][*] in
+             {"flashproxy-status-public" "flashproxy-status-statements"})
+  or len(http.request.headers["x-clickhouse-ssl-certificate-auth"]) gt 0
+)
+```
+
+Through the tunnel only `X-ClickHouse-User`/`X-ClickHouse-Key` logins pass, and only for the listed
+users. Only `GET`/`HEAD /ping` (the health check, no login) is exempt: any other method on `/ping`
+goes through the user check, so a future handler change cannot turn it into a way around the rule. List exactly the users that connect through the tunnel: on the live box the public reader and
+the statements writer of `flash-staff-dash`. The worker and the website connect locally or over
+Nebula (§0) and must **never** be added: a worker login through the tunnel is blocked (§8 #5).
+
+Why the header alone is enough: when an `X-ClickHouse-User`/`-Key` header is present, ClickHouse
+(26.8, `authenticateUserByHTTP.cpp`) refuses a request that also carries `?user=`/`?password=`
+(it decodes them itself, so `?us%65r=` counts) or an `Authorization` header ("not allowed to use
+X-ClickHouse HTTP headers and other authentication methods simultaneously"). The login is read
+from the URL and the headers only, never from the body, so Cloudflare sees all of it.
+Comparison is exact: an empty name, a second header with another name, or any unlisted user is
+blocked. Passwords are still checked by ClickHouse.
+
+What it costs: `Basic` (`curl -u`, most JDBC/DBeaver setups) and `?user=` logins through the tunnel
+are blocked, and so is ClickHouse's `/play` page. Everything this repo ships (`chstore`,
+`cmd/verify`, the example on `/sla`) uses the headers.
+
+Keep it in step: a new user that must use the tunnel goes into the list, and **any new hostname
+routed to this ClickHouse needs the same rule** (the rule matches `http.host`).
+
+### 7.2 Tunnel
+
+Only once the 7.1 rule exists:
 
 ```bash
 # install cloudflared per Cloudflare's docs, then:
@@ -432,6 +486,53 @@ systemctl enable --now cloudflared
 systemctl status cloudflared --no-pager
 ```
 
+Right after cloudflared starts, run §8 #4 (fake passwords) to confirm the rule holds.
+
+### 7.3 Nebula path for remote workers
+
+ClickHouse listens only on loopback, so remote vantage workers reach it over Nebula through a DNAT
+on the box: Nebula address `:HTTP_PORT` → `127.0.0.1:HTTP_PORT`. Four pieces, all needed (examples
+use the live Nebula network `192.168.100.0/24`, tun `nebula1`, the box at `192.168.100.1`):
+
+1. Nebula firewall (the lighthouse/box config), inbound from the workers' group only:
+   ```yaml
+   firewall:
+     inbound:
+       - port: HTTP_PORT
+         proto: tcp
+         groups:
+           - sla-worker
+   ```
+2. Host firewall: allow the port on the Nebula interface from the Nebula network only:
+   ```bash
+   ufw allow in on nebula1 from 192.168.100.0/24 to any port HTTP_PORT proto tcp
+   ```
+3. DNAT to loopback, in `/etc/ufw/before.rules` (its own `*nat` table, before `*filter`):
+   ```
+   *nat
+   :PREROUTING ACCEPT [0:0]
+   -A PREROUTING -i nebula1 -p tcp --dport HTTP_PORT -j DNAT --to-destination 127.0.0.1:HTTP_PORT
+   COMMIT
+   ```
+4. Let the kernel route to `127.0.0.1` from another interface, or it drops the DNATed packets:
+   `net/ipv4/conf/all/route_localnet=1` in `/etc/ufw/sysctl.conf`, then `ufw reload`. It is set
+   for `all` because `nebula1` may not exist yet when sysctls are applied. It is harmless only while
+   this DNAT is the only rule that points at `127.0.0.1`: never add one on a public interface.
+
+The worker config on a vantage then uses `"url": "http://192.168.100.1:HTTP_PORT"`; the worker
+and the website on the box itself keep `http://127.0.0.1:HTTP_PORT`.
+
+Access control: only Nebula peers whose certificate carries the `sla-worker` group, on this one
+port; ClickHouse itself still listens on loopback only. The admin cannot log in this way: a DNATed
+connection keeps its `192.168.100.x` source, which is not an address of this host, so the admin's
+loopback `<networks>` entry does not match it (§4.2).
+
+Check from a vantage: `curl -sS http://192.168.100.1:HTTP_PORT/ -H 'X-ClickHouse-User: flashproxy-status-worker' -H "X-ClickHouse-Key: $SLA_WORKER_PASSWORD" -d 'SELECT 1'`
+returns `1`; from a Nebula host outside the `sla-worker` group the port does not answer.
+
+On the live box (`ash01`) these files are managed by zest in `dev/config` (modules `nebula` and
+`ufw`): change them there, not by hand.
+
 ---
 
 ## 8. Verification — do this before announcing the endpoint
@@ -441,33 +542,45 @@ stop and fix, not proceed.
 
 ```bash
 CH=https://ch.flashproxy.com
-PUB='-u flashproxy-status-public:flashproxy-public-ro'
+PUB=(-H 'X-ClickHouse-User: flashproxy-status-public' -H 'X-ClickHouse-Key: flashproxy-public-ro')
 
 # 1. reachable
-curl -sS $PUB "$CH/?query=SELECT%201"                       # -> 1
+curl -sS "${PUB[@]}" "$CH/?query=SELECT%201"                 # -> 1
 
 # 2. public user CANNOT write
-curl -sS $PUB "$CH/" --data-binary "INSERT INTO sla.events (type,message) VALUES ('x','x')"
+curl -sS "${PUB[@]}" "$CH/" --data-binary "INSERT INTO sla.events (type,message) VALUES ('x','x')"
 #    -> must FAIL (readonly)
 
 # 3. public user CANNOT read system tables
-curl -sS $PUB "$CH/?query=SELECT%20count()%20FROM%20system.query_log"   # -> must FAIL
-curl -sS $PUB "$CH/?query=SELECT%20*%20FROM%20system.users"             # -> must FAIL
+curl -sS "${PUB[@]}" "$CH/?query=SELECT%20count()%20FROM%20system.query_log"   # -> must FAIL
+curl -sS "${PUB[@]}" "$CH/?query=SELECT%20*%20FROM%20system.users"             # -> must FAIL
 
-# 4. admin is NOT reachable through the tunnel
-curl -sS -u "sla_admin:$ADMIN_PW" "$CH/?query=SELECT%201"    # -> must FAIL
+# 4. admin is NOT reachable through the tunnel (§7.1). Use a FAKE password: never send the
+#    real one through Cloudflare. Each must be Cloudflare's 403 page, not ClickHouse's
+#    "Code: 516 ... Authentication failed" (a 516 means the request reached ClickHouse).
+curl -sS -H 'X-ClickHouse-User: sla_admin' -H 'X-ClickHouse-Key: x' "$CH/" -d 'SELECT 1'
+curl -sS "$CH/?user=sla_admin&password=x" -d 'SELECT 1'
+curl -sS "$CH/?us%65r=sla_admin&password=x" -d 'SELECT 1'
+curl -sS -u sla_admin:x "$CH/" -d 'SELECT 1'
+curl -sS "$CH/" -d 'SELECT 1'                                 # no login at all
+curl -sS -H 'X-ClickHouse-User: sla_admin' -H 'X-ClickHouse-Key: x' "$CH/ping" -d 'SELECT 1'   # POST /ping
+#    and these reach ClickHouse but must be refused there (516, mixed authentication):
+curl -sS "${PUB[@]}" "$CH/?user=sla_admin&password=x" -d 'SELECT 1'
+curl -sS "${PUB[@]}" -u sla_admin:x "$CH/" -d 'SELECT 1'
 
-# 5. worker user CAN write
-curl -sS -u "flashproxy-status-worker:$SLA_WORKER_PASSWORD" "$CH/" \
-  --data-binary "INSERT INTO sla.events (type,message) VALUES ('deploy','ch bootstrap')"
+# 5. worker user is blocked through the tunnel (workers write over Nebula, §0). FAKE password;
+#    must be Cloudflare's 403. The worker's own writes are checked in §9 ("Confirm data is landing").
+curl -sS -H 'X-ClickHouse-User: flashproxy-status-worker' -H 'X-ClickHouse-Key: x' "$CH/" \
+  --data-binary "INSERT INTO sla.events (type,message) VALUES ('x','x')"
 
 # 6. ledger present, server is UTC
-curl -sS $PUB "$CH/?query=SELECT%20count()%20FROM%20sla.ledger"
-curl -sS $PUB "$CH/?query=SELECT%20timezone()"               # -> UTC
+curl -sS "${PUB[@]}" "$CH/?query=SELECT%20count()%20FROM%20sla.ledger"
+curl -sS "${PUB[@]}" "$CH/?query=SELECT%20timezone()"        # -> UTC
 ```
 
 If #3 succeeds, `select_from_system_db_requires_grant` is not in effect — do not expose
-the tunnel until it is.
+the tunnel until it is. If any #4 request reaches ClickHouse as `sla_admin` (a 516 from
+the first six, or a `1`), the §7.1 rule is missing or wrong: fix it before going on.
 
 ---
 
@@ -476,7 +589,9 @@ the tunnel until it is.
 Workers and the website take `clickhouse: {url, db, user, password}` in their JSON
 config, with `${ENV}` expansion so passwords never sit in the file. In this deployment
 the configs are `/opt/flashproxy/sla/worker.json` and `website.json`, and the passwords
-come from the root-only env files next to them (`worker.env`, `website.env`).
+come from the root-only env files next to them (`worker.env`, `website.env`). The worker and the
+website on the box use `http://127.0.0.1:HTTP_PORT`; remote vantage workers use the box's Nebula
+address (`http://192.168.100.1:HTTP_PORT`, §7.3). Never point a worker or the website at the tunnel hostname: Cloudflare blocks them (§7.1).
 
 To change the CH endpoint, hot-patch the config on the box, restart the unit, and then
 update the file in whichever config repo is canonical:

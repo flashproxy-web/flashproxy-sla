@@ -186,10 +186,10 @@ Shared `internal/` packages:
 ## Public site (`cmd/website`, `web/`)
 
 Origin: the site listens on `127.0.0.1:8080` (`sla-website`). Public host: the site's public
-hostname (`<public-host>` below), proxied through Cloudflare. **Cloudflare caching is not enabled
-yet.** Its HTML responses come back `cf-cache-status: DYNAMIC` even though the origin sends
-`public, max-age=…` (Cloudflare does not cache HTML by default). The origin headers below are correct and are what the Cache Rule must respect.
-- To enable: one Cache Rule on `<public-host>` only, cache eligible, Edge TTL **"Use cache-control
+hostname (`<public-host>` below), proxied through Cloudflare. **Cloudflare caching is enabled since
+2026-12-10** by the Cache Rule below, on `<public-host>` only (other hostnames that serve the site are
+not cached; the ClickHouse hostname must never be). It caches by the origin headers below.
+- The rule: one Cache Rule on `<public-host>` only, cache eligible, Edge TTL **"Use cache-control
   header if present, bypass cache if not"** (API `edge_ttl.mode: bypass_by_default`). Not "use default
   Cloudflare caching behavior if not" (`respect_origin`): `/healthz`, `/livez`, `/robots.txt`,
   `/sitemap.xml` and `/llms.txt` answer 200 with no `Cache-Control`, and under that option Cloudflare
@@ -280,7 +280,7 @@ yet.** Its HTML responses come back `cf-cache-status: DYNAMIC` even though the o
   `/sla` 300 (query or render failure = 502 `no-store`, no degraded 200 page), `/incidents`
   `public, max-age=60, s-maxage=60` (no in-process cache; failure = 502 `no-store`). `/weekly` stale
   (refresh failing) is served 200 `no-store`; cold start 503 `no-store` + Retry-After 15. Pages are rendered
-  into a buffer first (`renderHTML`). No cookies, no `Vary`. Cloudflare does not use them until the Cache Rule above is added.
+  into a buffer first (`renderHTML`). No cookies, no `Vary`. Cloudflare caches by them (Cache Rule above).
 - **Timers (`web/app.js`).** The index refreshes `/api/overview` every 15 s; the detail page refreshes
   series and scenarios every 30 s. Intent: only while the tab is visible. Actual: both `setInterval`s keep
   ticking while the tab is hidden and the tick skips the request; a `visibilitychange` to visible reloads at once.
@@ -321,12 +321,18 @@ yet.** Its HTML responses come back `cf-cache-status: DYNAMIC` even though the o
 - `target_ms` also sets the Discord adaptive gate's base per package (`alertgate` `PackageBase`, built
   in `cmd/worker` config load). Events, ledger, SLA credits and incidents use the same value through the
   same rollup (`SLO.ForPackage`); the card/page text uses `SLO.DegradedThresholdFor`.
-- **Alt merge (website only, `internal/slo` `MergeAlts`).** Per product, vantage and minute the
+- **Alt merge (website, `internal/slo` `MergeAlts`).** Per product, vantage and minute the
   short-key row wins; otherwise the alt-key row is used; never both. Identity pairs (`alt == short`,
   e.g. `mobile` in the examples; `isp` has `alt: null`) are no-ops. Chained aliases, an alt used by two entries, alts
   failing `pkgRe` and empty names stop the website and the worker at startup (`slo.CheckPackages`, called by both binaries; an empty name fails at parse in `Package.UnmarshalJSON`).
-  The worker does not merge yet: its thresholds key on the short key only, so rows still stored under
-  an alt key keep the global threshold until the worker moves to the real keys (KAN-412, linked to KAN-403).
+  Every website rollup (overview, package pages, `/sla`, weekly, monthly, incidents) goes through it.
+  The worker does not merge and does not need to while the probes write a single key per product: its
+  thresholds (`slo.package_degraded_ms`, `package_down_success_pct`) are keyed by the stored probe name,
+  so live rows under an alt key (`resi`, `lite`, `mobile`) get their own threshold in events and alerts
+  only if the map has that exact alt key (`residential` does not cover `resi` rows; unlisted = global default).
+  What it lacks is the merge itself: its events and Discord alerts name the stored (alt) key, and once
+  probes start writing the short keys (KAN-412, linked to KAN-403) it would judge the old and new key as
+  two packages during the overlap. Give the worker the merge before moving the probes.
 - The example configs list nine products. Examples set `target_ms` 50 for the first five, 1000 for
   `residential` and `residential-lite`, 2000 for `mobile` and `mobile_usa`.
 - `config/worker.example.json` has example probe entries (`targets`) for residential, residential-lite,
@@ -338,7 +344,10 @@ yet.** Its HTML responses come back `cf-cache-status: DYNAMIC` even though the o
   applies it, so the rollup, per-vantage detail, events, alerts and `IncidentsSQL` all follow it; it is
   published in `/api/meta`'s `slo` block. The worker keys it by probe package name, the website by short
   key. Both binaries refuse to start on a bad key or value (`slo.CheckPackageDownSuccessPct`) and log each
-  override. **Set the same map in `worker.json` and `website.json`**: with it in only one, the page
+  override. **Set the same map in `worker.json` and `website.json`, and while a product's probes still
+  write its alt key, list both the short and the alt key with the same value** (e.g. `"residential": 50,
+  "resi": 50`): the website uses only the short key and ignores the alt one, the worker uses only the
+  stored (alt) key. With a key in only one file, the page
   (status, uptime, `/incidents`, `/sla` credits) and the worker's events and Discord alerts disagree on
   which minutes are Down. The examples set `mobile` to 50 (3 checks a minute: 2 failures = Down, 1 is not).
 - The credit port in `flash-staff-dash` does not yet read the per-package thresholds (`target_ms` or
@@ -346,16 +355,12 @@ yet.** Its HTML responses come back `cf-cache-status: DYNAMIC` even though the o
 
 ### Known gaps
 
-- No browser test has been run for the layout or the JavaScript; the card layout (chip wrap, split
-  bar, status alignment) has not been checked in a browser at 500 px.
-- The worker does not merge alt keys yet (KAN-412), see Per-package configuration.
-- The bar layout (device-pixel placement, centring and the moire fix) and the package-page card have not
-  been checked in a browser.
+- The worker does not merge alt keys (KAN-412); harmless while probes write one key per product, see
+  Per-package configuration.
 - The overview trim is per package: each package decides on its own newest minute, so one package may
   drop its newest block while another keeps it.
 - The live `/opt/flashproxy/sla` `website.json` and `worker.json` still need the `packages` list; they
   must be restarted and checked at deploy.
-- Cloudflare caching is not enabled (see "Public site"); the origin headers are ready for it.
 - The threshold text for the four new products is accurate only once their probes exist and their
   thresholds are set in the live configs.
 
@@ -473,6 +478,13 @@ and website users read statements with no grant change.
   un-migrated schema. (Old code is forward-compatible with the migrated schema, so migrate first
   is always safe.) Note: existing MergeTree sort keys can't be ALTERed (e.g. adding `vantage`),
   so the live table keeps its old `ORDER BY` — that's only a pruning optimization.
+- **The admin is kept off the tunnel by Cloudflare, not by ClickHouse.** A loopback `<networks>`
+  entry (`127.0.0.1` or `::1`) allows every address of the host, and cloudflared connects from
+  `127.0.0.1`, so the tunnel matches it (verified 2026-12-09). The boundary is the WAF custom rule
+  on `ch.flashproxy.com` (`deploy/CLICKHOUSE-SETUP.md` §7.1): only `X-ClickHouse-User` logins of
+  `flashproxy-status-public` and `flashproxy-status-statements` pass. A new user that must use the
+  tunnel, or a new hostname routed to this ClickHouse, needs the rule changed. Test it only with
+  fake passwords (§8 #4).
 - **The ClickHouse box fills up, and `system.*` is what fills it.** On 2026-08-14 the page
   went dark for hours: all three workers healthy, every insert rejected with
   `Code: 243 … NOT_ENOUGH_SPACE`. Probe data was only ~2 months old (nowhere near the 400-day
