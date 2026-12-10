@@ -86,7 +86,10 @@ the wrong PID (the proxy) was killed while chasing the port conflict. Do NOT rep
      `CH_ADMIN_URL/USER/PASS`). It keeps plaintext out of shell history. Use strong
      random passwords for worker/website; for `flashproxy-status-public` use a readable
      token (e.g. `flashproxy-public-ro`) — it is meant to be published.
-6. Install `cloudflared` and expose ONLY the HTTP port publicly as `ch.flashproxy.com`:
+6. First add the WAF custom rule from `deploy/CLICKHOUSE-SETUP.md` §7.1 (Block unless
+   `X-ClickHouse-User` is one of the users that use the tunnel; it matches on the hostname, so it
+   works before the hostname exists). Only then install `cloudflared` and expose ONLY the HTTP port
+   publicly as `ch.flashproxy.com`:
    ```
    cloudflared tunnel login
    cloudflared tunnel create flashproxy-ch
@@ -95,8 +98,7 @@ the wrong PID (the proxy) was killed while chasing the port conflict. Do NOT rep
    ```
    Run cloudflared as a service. (This is the only public way in — workers come over Nebula,
    never the tunnel — no inbound firewall ports, TLS handled by Cloudflare, origin IP hidden.)
-   Before the route goes live, add the WAF custom rule from `deploy/CLICKHOUSE-SETUP.md` §7.1
-   (Block unless `X-ClickHouse-User` is one of the users that use the tunnel).
+   Right after it starts, run the admin checks of step 7 (fake passwords) to confirm the rule holds.
 7. End-to-end verification (from any machine):
    - `curl https://ch.flashproxy.com/ -H 'X-ClickHouse-User: flashproxy-status-public' -H 'X-ClickHouse-Key: <public-pw>' -d 'SELECT 1'` → `1`
    - public user INSERT must FAIL; worker user INSERT through the tunnel must FAIL too

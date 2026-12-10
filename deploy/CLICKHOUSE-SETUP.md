@@ -417,36 +417,10 @@ the root-only env files in `/opt/flashproxy/sla` (`worker.env`, `website.env`), 
 The tunnel is the only public way in (workers come over Nebula, §0): no inbound ports, TLS
 terminated by Cloudflare, origin IP hidden.
 
-```bash
-# install cloudflared per Cloudflare's docs, then:
-cloudflared tunnel login
-cloudflared tunnel create flashproxy-ch          # note the tunnel UUID
-cloudflared tunnel route dns flashproxy-ch ch.flashproxy.com
-```
-
-`/etc/cloudflared/config.yml` — **hostname-scoped**, with a catch-all that refuses
-everything else. A bare `- service: http://...` catch-all will happily serve your
-database to any hostname pointed at the tunnel:
-
-```yaml
-tunnel: <TUNNEL_UUID>
-credentials-file: /root/.cloudflared/<TUNNEL_UUID>.json
-
-ingress:
-  - hostname: ch.flashproxy.com
-    service: http://127.0.0.1:__HTTP_PORT__
-  - service: http_status:404
-```
-
-```bash
-cloudflared service install
-systemctl enable --now cloudflared
-systemctl status cloudflared --no-pager
-```
-
 ### 7.1 Cloudflare rule: only the tunnel's own users get through
 
-Add this **before** the route goes live. One WAF custom rule on the zone, action **Block**:
+Create this **first**, before 7.2: the rule matches on `http.host`, so it works before the hostname
+exists, and the admin is never exposed. One WAF custom rule on the zone, action **Block**:
 
 ```
 (http.host eq "ch.flashproxy.com")
@@ -478,6 +452,39 @@ are blocked, and so is ClickHouse's `/play` page. Everything this repo ships (`c
 
 Keep it in step: a new user that must use the tunnel goes into the list, and **any new hostname
 routed to this ClickHouse needs the same rule** (the rule matches `http.host`).
+
+### 7.2 Tunnel
+
+Only once the 7.1 rule exists:
+
+```bash
+# install cloudflared per Cloudflare's docs, then:
+cloudflared tunnel login
+cloudflared tunnel create flashproxy-ch          # note the tunnel UUID
+cloudflared tunnel route dns flashproxy-ch ch.flashproxy.com
+```
+
+`/etc/cloudflared/config.yml` — **hostname-scoped**, with a catch-all that refuses
+everything else. A bare `- service: http://...` catch-all will happily serve your
+database to any hostname pointed at the tunnel:
+
+```yaml
+tunnel: <TUNNEL_UUID>
+credentials-file: /root/.cloudflared/<TUNNEL_UUID>.json
+
+ingress:
+  - hostname: ch.flashproxy.com
+    service: http://127.0.0.1:__HTTP_PORT__
+  - service: http_status:404
+```
+
+```bash
+cloudflared service install
+systemctl enable --now cloudflared
+systemctl status cloudflared --no-pager
+```
+
+Right after cloudflared starts, run §8 #4 (fake passwords) to confirm the rule holds.
 
 ---
 
