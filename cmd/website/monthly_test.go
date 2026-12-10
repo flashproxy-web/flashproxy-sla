@@ -640,8 +640,16 @@ func TestOverviewMonthFigure(t *testing.T) {
 		t.Fatalf("%d %v %s", w.Code, err, w.Body.String())
 	}
 	m := got.Components[0].Month
-	if m == nil || m.Pct != "100.000" || m.Month != time.Unix(from, 0).UTC().Format(monthlyPathFmt) || m.DataEnd <= upto {
-		t.Errorf("month figure %+v (cache to %d)", m, upto)
+	if m == nil || m.Pct != "100.000" || m.Month != time.Unix(from, 0).UTC().Format(monthlyPathFmt) {
+		t.Fatalf("month figure %+v", m)
+	}
+	// The window carries the figure past the cache's data end when a minute of the
+	// month has completed after it; in the month's first minute none has, and the
+	// data end stays at the month's start.
+	if done := now.Unix() - now.Unix()%60; done > upto && m.DataEnd <= upto {
+		t.Errorf("data end %d not past the cache's %d", m.DataEnd, upto)
+	} else if done == upto && m.DataEnd != upto {
+		t.Errorf("first minute: data end %d, want the month's start %d", m.DataEnd, upto)
 	}
 }
 
