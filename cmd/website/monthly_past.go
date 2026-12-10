@@ -128,9 +128,9 @@ func (s *server) checkFirst(ctx context.Context, now time.Time) {
 	ctx, cancel := context.WithTimeout(ctx, weeklyFetchTimeout)
 	defer cancel()
 	rows, err := s.ch.QueryJSON(ctx, firstDataSQL(s.cfg.ClickHouse.DB))
-	var first uint32
+	var first int64 // unix seconds, int64 like every time in this repo (chstore.Int64)
 	if err == nil && len(rows) > 0 {
-		first = chstore.Uint[uint32](rows[0], "first", &err)
+		first = chstore.Int64(rows[0], "first", &err)
 	}
 	if err != nil {
 		log.Printf("monthly first-month check failed: %v", err)
@@ -138,7 +138,7 @@ func (s *server) checkFirst(ctx context.Context, now time.Time) {
 	}
 	var m int64
 	if first > 0 {
-		m = monthStart(time.Unix(int64(first), 0)).Unix()
+		m = monthStart(time.Unix(first, 0)).Unix()
 	}
 	a.mu.Lock()
 	a.first, a.known, a.checked = m, true, now
