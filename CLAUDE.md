@@ -21,6 +21,7 @@ make build                  # builds bin/{origin,worker,website,verify,keygen} (
 make origin|worker|website|verify|keygen   # one binary
 make vet                    # go vet ./...
 make test                   # go test ./...  (no tests: cmd/website, cmd/keygen, internal/model)
+make test-race              # go test -race ./...  (what CI runs, on go.mod's Go and on stable)
 go test ./internal/slo -run TestEvaluator  # single test
 go run ./cmd/keygen         # generate the Ed25519 ledger-signing keypair
 
