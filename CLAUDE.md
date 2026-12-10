@@ -301,28 +301,38 @@ not cached; the ClickHouse hostname must never be). It caches by the origin head
   may be on, none on = all rows. Filtering is client-side on each row's `data-pkg`. `?package=` is read
   by the JS and used only if it matches a chip; the server ignores it. Chips are sorted down first, then
   degraded (by whether the package has such an incident in the listed window), then the rest, by name.
-- **`/monthly/YYYY-MM`** (`cmd/website/monthly.go`): the current calendar month (UTC). Only the current
-  month has a page (the database keeps 400 days, partitioned by month; past months are not served yet). The URL
-  names the month, so a page never changes meaning when the month turns: afterwards the old month's
-  URL is a 404 and `/monthly` (the header link; a `302`, `no-cache`, query ignored, so old
-  `?month=previous` links land on the current month) points at the new one. Any other month,
-  malformed or not (or `/monthly/`, a trailing slash, a deeper path) is a 404 `no-store`. Same rows,
+- **`/monthly/YYYY-MM`** (`cmd/website/monthly.go`, past months `monthly_past.go`): one calendar month
+  (UTC). Served for every month from the first month with data (month of `min(ts)` in `probe_raw`, read
+  at most every 5 min) up to the current month, but never a month that began more than 400 days ago
+  (`probeRetention`, the `probe_raw` TTL: part of it is deleted, and deleted minutes would count as
+  available). Any other month, malformed or not (or `/monthly/`, a trailing slash, a deeper path) is a
+  404 `no-store`; while the first month is not known yet (start, failing check) a month within the
+  retention answers 503 instead. The URL names the month, so a page never changes meaning when the
+  month turns; `/monthly` (the header link; a `302`, `no-cache`, query ignored, so old
+  `?month=previous` links land on the current month) points at the current one. A selector under the
+  header, `[<] [Oct] [Nov] [Dec] [>]` (`monthNav`: up to 3 months around the shown one, clamped to the
+  range; the year is added to a month of another year; arrows are greyed spans at either end). Same rows,
   events and template parts as `/weekly` (`buildPeriod`/`buildRow`), with 8-hour blocks aligned to
   00/08/16 UTC (84-93 per row); blocks not started yet are `Future` (outlined, "not yet"), never no data.
   Each row's figure is the SLA's Monthly Availability (`slo.MonthAvailabilityFromBars` over the
-  rollup's bars at the refresh time): the month figure (T − I)/T with "(not final)", plus "so far"
-  (E − I)/E while the month runs, the impact minutes and the coverage; the intro states the formula
-  and "Not final until <end + 6 h> UTC". The pooled "All products" line is the minutes-with-data
-  summary, labelled as such. The formula is also published in `/api/meta` (`availability`, next to
-  `slo`). Since only the current month is served, the ended/final wording is reachable only in tests.
+  rollup's bars at the refresh time): the month figure (T − I)/T with "(not final)" until the month's
+  end + 6 h, plus "so far" (E − I)/E while the month runs, the impact minutes and the coverage; the
+  intro states the formula and "Not final until <end + 6 h> UTC" or "These figures are final." The
+  pooled "All products" line is the minutes-with-data summary, labelled as such. The formula is also
+  published in `/api/meta` (`availability`, next to `slo`).
   Minutes come from `slo.RollupPackagesRange` (same classification, DegradedForMin warm-up minutes
   before the month cut, overview race rule while the month is open, its last minute included), fetched
-  one package group (short + alt) at a time because a month is ~1M minute rows. One background cache,
-  checked every minute: refreshed every 5 min and at once when the month turns (until then the new
-  month's page answers 503 "warming up"). One refresh has `monthlyFetchTimeout` (2 min) in all, each
-  query still capped by the ClickHouse client timeout; each success logs `monthly refresh YYYY-MM: N
-  packages, Xs`. Stale (older than 15 min) = warning line + `no-store`; otherwise `public, max-age=3600`.
-  The sitemap lists the current month's page. `weekly.js` lays out any number of blocks per row.
+  one package group (short + alt) at a time because a month is ~1M minute rows. Caches, all checked by
+  one background tick every minute, in this order: the current month (refreshed every 5 min and at once
+  when the month turns; until then the new month's page answers 503 "warming up"); the previous month,
+  kept warm (refreshed every 5 min until final, one last refresh after its end + 6 h, then never
+  again); then the oldest past month that a request asked for and that is not cached (the request
+  answers 503 "warming up"; one such month per tick; a final month is kept for good). Requests never
+  query. One refresh has `monthlyFetchTimeout` (2 min) in all, each query still capped by the
+  ClickHouse client timeout; each success logs `monthly refresh YYYY-MM: N packages, Xs`. Headers: a
+  final month `public, max-age=86400`; otherwise stale (older than 15 min) = warning line + `no-store`,
+  else `public, max-age=3600`. The sitemap lists every served month. `weekly.js` lays out any number of
+  blocks per row.
 
 ### Per-package configuration (`packages`)
 

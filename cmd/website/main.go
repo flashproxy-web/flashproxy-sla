@@ -153,7 +153,8 @@ type server struct {
 	weekly     *weeklyCache
 	weeklyTmpl *template.Template
 
-	monthly     *weeklyCache // /monthly/YYYY-MM: the current month
+	monthly     *weeklyCache  // /monthly/YYYY-MM: the current month
+	past        *monthArchive // /monthly/YYYY-MM: the months before it (nil = none)
 	monthlyTmpl *template.Template
 
 	readyMu sync.Mutex
@@ -180,6 +181,7 @@ func main() {
 		weeklyTmpl: parsePage(cfg.WebDir, "weekly.html.tmpl"),
 
 		monthly:     newMonthlyCache(time.Now),
+		past:        newMonthArchive(),
 		monthlyTmpl: parsePage(cfg.WebDir, "monthly.html.tmpl"),
 	}
 	s.startWeekly(context.Background()) // no graceful shutdown: ends with the process
@@ -1219,9 +1221,23 @@ func (s *server) handleSitemap(w http.ResponseWriter, r *http.Request) {
   <url><loc>%s/sla</loc><lastmod>%s</lastmod><changefreq>monthly</changefreq><priority>0.9</priority></url>
   <url><loc>%s/incidents</loc><lastmod>%s</lastmod><changefreq>hourly</changefreq><priority>0.7</priority></url>
   <url><loc>%s/weekly</loc><lastmod>%s</lastmod><changefreq>hourly</changefreq><priority>0.6</priority></url>
-  <url><loc>%s%s</loc><lastmod>%s</lastmod><changefreq>hourly</changefreq><priority>0.6</priority></url>
-</urlset>
-`, s.cfg.SiteURL, today, s.cfg.SiteURL, today, s.cfg.SiteURL, today, s.cfg.SiteURL, today, s.cfg.SiteURL, monthPath(monthStart(s.monthly.clock())), today)
+%s</urlset>
+`, s.cfg.SiteURL, today, s.cfg.SiteURL, today, s.cfg.SiteURL, today, s.cfg.SiteURL, today, s.monthlySitemap(today))
+}
+
+// monthlySitemap lists every month page served, newest first: the current month
+// changes hourly, past months at most until they are final.
+func (s *server) monthlySitemap(today string) string {
+	lo, cur, _ := s.monthRange(s.monthly.clock())
+	var b strings.Builder
+	for m := cur; !m.Before(lo); m = m.AddDate(0, -1, 0) {
+		freq, prio := "hourly", "0.6"
+		if !m.Equal(cur) {
+			freq, prio = "monthly", "0.4"
+		}
+		fmt.Fprintf(&b, "  <url><loc>%s%s</loc><lastmod>%s</lastmod><changefreq>%s</changefreq><priority>%s</priority></url>\n", s.cfg.SiteURL, monthPath(m), today, freq, prio)
+	}
+	return b.String()
 }
 
 func (s *server) handleLLMs(w http.ResponseWriter, r *http.Request) {

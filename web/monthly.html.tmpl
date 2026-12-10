@@ -20,6 +20,7 @@
 <body>
   <div class="wrap">
     {{template "header" .}}
+    {{if .Months}}<nav class="mnav" aria-label="Months">{{if .PrevPath}}<a href="{{.PrevPath}}" class="plain" rel="prev" aria-label="Previous month">[&lt;]</a>{{else}}<span class="off" aria-hidden="true">[&lt;]</span>{{end}}{{range .Months}} {{if .Current}}<span class="bold" aria-current="page">[{{.Label}}]</span>{{else}}<a href="{{.Path}}" class="plain" title="{{.Full}}">[{{.Label}}]</a>{{end}}{{end}} {{if .NextPath}}<a href="{{.NextPath}}" class="plain" rel="next" aria-label="Next month">[&gt;]</a>{{else}}<span class="off" aria-hidden="true">[&gt;]</span>{{end}}</nav>{{end}}
 
     <section class="intro">
       <p>Every product in {{.Title}} (UTC){{if not .MonthEnded}} so far{{end}}, one block per 8 hours. A product is <strong>Down</strong> only when every vantage point fails the same minute, and <strong>Degraded</strong> when its best-vantage average response time stays above the product's threshold for {{.DegradedForMin}} consecutive minutes.</p>
@@ -83,7 +84,7 @@
     </div>
     {{end}}
 
-    <p class="inc-note">This page is rebuilt every 5 minutes and may be cached for up to an hour. Events here are cut at the edges of the month and can differ at those edges from <a href="/incidents">past incidents</a>, which covers the last 30 days and carries the official statements.</p>
+    <p class="inc-note">{{if .MonthFinal}}This month is final: the page no longer changes.{{else}}This page is rebuilt every 5 minutes and may be cached for up to an hour.{{end}} Events here are cut at the edges of the month and can differ at those edges from <a href="/incidents">past incidents</a>, which covers the last 30 days and carries the official statements.</p>
 
     {{template "footer" .}}
   </div>

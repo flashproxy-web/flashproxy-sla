@@ -6,7 +6,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -87,6 +90,7 @@ func monthServer(t *testing.T, now func() time.Time) *server {
 		ch:          chstore.New(ch.URL, "sla", "u", "p"),
 		monthlyTmpl: parsePage("../../web", "monthly.html.tmpl"),
 		monthly:     newMonthlyCache(now),
+		past:        newMonthArchive(),
 	}
 }
 
@@ -123,8 +127,12 @@ func TestMonthlyRefreshAndPages(t *testing.T) {
 	if n := strings.Count(body, `<div class="wk-b"`) + strings.Count(body, `<div class="wk-b fut"`); n != 93 {
 		t.Errorf("/monthly/2026-12: %d blocks, want 93", n)
 	}
-	if strings.Contains(body, "ZgotmplZ") || strings.Contains(body, "mnav") {
-		t.Errorf("/monthly/2026-12: escaping failure or a month switcher")
+	if strings.Contains(body, "ZgotmplZ") {
+		t.Errorf("/monthly/2026-12: escaping failure")
+	}
+	// No data before this month: the selector has only this month, both arrows off.
+	if want := `<nav class="mnav" aria-label="Months"><span class="off" aria-hidden="true">[&lt;]</span> <span class="bold" aria-current="page">[Dec]</span> <span class="off" aria-hidden="true">[&gt;]</span></nav>`; !strings.Contains(body, want) {
+		t.Errorf("/monthly/2026-12 lacks the one-month selector")
 	}
 
 	// /monthly redirects to the current month, no-cache, whatever the query.
@@ -135,7 +143,7 @@ func TestMonthlyRefreshAndPages(t *testing.T) {
 		}
 	}
 
-	// Only the current month has a page.
+	// No probe rows at all: only the current month has a page.
 	for _, bad := range []string{
 		"/monthly/2026-11", "/monthly/2027-01", "/monthly/2026-13", "/monthly/2026-1",
 		"/monthly/", "/monthly/2026-12/", "/monthly/2026-12/x", "/monthly/x2026-12",
@@ -159,8 +167,8 @@ func TestMonthlyRefreshAndPages(t *testing.T) {
 }
 
 // The month is refreshed every 5 minutes, and at once when the month turns; the
-// old month's page is then a 404 and the new one warms up, never the old data
-// under the new month's URL.
+// new one warms up, never the old data under the new month's URL. With no probe
+// rows at all the old month is a 404 (TestMonthlyPastMonth has the month with data).
 func TestMonthlyDue(t *testing.T) {
 	now := time.Date(2026, 12, 31, 23, 50, 0, 0, time.UTC)
 	s := monthServer(t, func() time.Time { return now })
@@ -301,8 +309,8 @@ func TestMonthlyAvailabilityRunning(t *testing.T) {
 	}
 }
 
-// An ended month (not reachable through the handler today, which serves only the
-// current month): no "so far", coverage over the month, final after end + 6 h.
+// An ended month, rendered directly: no "so far", coverage over the month, final
+// after end + 6 h (TestMonthlyPastMonth goes through the handler).
 func TestMonthlyTemplateEnded(t *testing.T) {
 	s := monthServer(t, time.Now)
 	bars := wkBars(mDec, int((mJan-mDec)/60), "operational")
@@ -335,6 +343,226 @@ func TestMonthlyTemplateEnded(t *testing.T) {
 		}
 		if c.final == strings.Contains(body, "(not final)") {
 			t.Errorf("final %v: row label (not final) present = %v", c.final, !c.final)
+		}
+	}
+}
+
+// archServer is monthServer with a stand-in ClickHouse whose earliest probe row is
+// at first (0 = none) and whose package "isp" (one vantage) has 10 minutes from
+// rowsAt (0 = none), the first 4 down. The range queries answer only the rows
+// inside their [from, to).
+func archServer(t *testing.T, now func() time.Time, first, rowsAt int64) (*server, *int) {
+	t.Helper()
+	s := monthServer(t, now)
+	rangeRe := regexp.MustCompile(`ts >= toDateTime\((\d+), 'UTC'\) AND ts < toDateTime\((\d+), 'UTC'\)`)
+	fetches := new(int)
+	var mu sync.Mutex
+	ch := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query().Get("query")
+		if strings.Contains(q, "min(ts)") {
+			fmt.Fprintf(w, `{"data":[{"first":%d}]}`, first)
+			return
+		}
+		from, to := int64(0), int64(0)
+		if m := rangeRe.FindStringSubmatch(q); m != nil {
+			from, _ = strconv.ParseInt(m[1], 10, 64)
+			to, _ = strconv.ParseInt(m[2], 10, 64)
+		}
+		in := rowsAt != 0 && rowsAt >= from && rowsAt < to
+		if strings.Contains(q, "DISTINCT package") {
+			mu.Lock()
+			*fetches++
+			mu.Unlock()
+			if in {
+				io.WriteString(w, `{"data":[{"package":"isp"}]}`)
+			} else {
+				io.WriteString(w, `{"data":[]}`)
+			}
+			return
+		}
+		var rows []string
+		for m := int64(0); in && m < 10; m++ {
+			succ := 100
+			if m < 4 {
+				succ = 0
+			}
+			rows = append(rows, fmt.Sprintf(`{"package":"isp","vantage":"v1","t":%d,"response_ms_avg":10,"success_pct":%d,"samples":3}`, rowsAt+m*60, succ))
+		}
+		fmt.Fprintf(w, `{"data":[%s]}`, strings.Join(rows, ","))
+	}))
+	t.Cleanup(ch.Close)
+	s.ch = chstore.New(ch.URL, "sla", "u", "p")
+	return s, fetches
+}
+
+// After the turn the previous month stays served: ended, not final until its
+// end + 6 h, then final (long cache, never fetched again).
+func TestMonthlyPastMonth(t *testing.T) {
+	dec7 := time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC).Unix()
+	now := time.Date(2027, 1, 1, 0, 0, 30, 0, time.UTC)
+	s, fetches := archServer(t, func() time.Time { return now }, dec7, dec7)
+	ctx := context.Background()
+
+	if w := wkGet(s, "/monthly/2026-12"); w.Code != http.StatusServiceUnavailable || w.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("before the first check: %d %q, want 503 no-store", w.Code, w.Header().Get("Cache-Control"))
+	}
+	s.refreshMonthly(ctx)
+	w := wkGet(s, "/monthly/2026-12")
+	body := w.Body.String()
+	if w.Code != http.StatusOK || w.Header().Get("Cache-Control") != weeklyCacheControl {
+		t.Fatalf("ended month: %d %q", w.Code, w.Header().Get("Cache-Control"))
+	}
+	for _, want := range []string{
+		"<title>FlashProxy SLA - December 2026</title>",
+		">99.991% (not final)</span>",
+		"4 impact min (4 down, 0 degraded) &middot; coverage 0.0% of the month",
+		"<strong>Not final until 2027-01-01 06:00 UTC.</strong>",
+		"Coverage is the share of the month",
+		`<span class="off" aria-hidden="true">[&lt;]</span> <span class="bold" aria-current="page">[Dec]</span> <a href="/monthly/2027-01" class="plain" title="January 2027">[Jan 2027]</a> <a href="/monthly/2027-01" class="plain" rel="next" aria-label="Next month">[&gt;]</a>`,
+		"rebuilt every 5 minutes",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("ended December lacks %q", want)
+		}
+	}
+	if strings.Contains(body, "so far") || strings.Contains(body, "still running") {
+		t.Errorf("ended December shows so-far text")
+	}
+	if !strings.Contains(wkGet(s, "/monthly/2027-01").Body.String(), `<a href="/monthly/2026-12" class="plain" rel="prev" aria-label="Previous month">[&lt;]</a>`) {
+		t.Errorf("January has no link back to December")
+	}
+	for _, bad := range []string{"/monthly/2026-11", "/monthly/2027-02", "/monthly/1999-01"} {
+		if w := wkGet(s, bad); w.Code != http.StatusNotFound {
+			t.Errorf("%s: %d, want 404", bad, w.Code)
+		}
+	}
+	sm := wkGet(s, "/sitemap.xml").Body.String()
+	if !strings.Contains(sm, "<loc>https://status.example/monthly/2027-01</loc>") || !strings.Contains(sm, "<loc>https://status.example/monthly/2026-12</loc>") || strings.Contains(sm, "2026-11") {
+		t.Errorf("sitemap months: %s", sm)
+	}
+
+	// Final: the refresh after end + 6 h; afterwards it is never fetched again.
+	now = time.Date(2027, 1, 1, 6, 0, 0, 0, time.UTC)
+	s.refreshMonthly(ctx)
+	w = wkGet(s, "/monthly/2026-12")
+	body = w.Body.String()
+	if w.Code != http.StatusOK || w.Header().Get("Cache-Control") != monthlyFinalCacheControl {
+		t.Fatalf("final month: %d %q", w.Code, w.Header().Get("Cache-Control"))
+	}
+	for _, want := range []string{"These figures are final.", "This month is final", ">99.991%</span>"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("final December lacks %q", want)
+		}
+	}
+	if strings.Contains(body, "not final") || strings.Contains(body, "Refresh is failing") {
+		t.Errorf("final December still reads not final, or stale")
+	}
+	n := *fetches
+	now = now.Add(48 * time.Hour)
+	s.refreshMonthly(ctx)
+	now = now.Add(monthlyEvery)
+	s.refreshMonthly(ctx)
+	if got := *fetches - n; got != 2 { // two refreshes of the current month, none of December
+		t.Errorf("%d month fetches after December was final, want 2 (January only)", got)
+	}
+	if w := wkGet(s, "/monthly/2026-12"); w.Code != http.StatusOK || strings.Contains(w.Body.String(), "Refresh is failing") {
+		t.Errorf("final December two days later: %d, stale warning", w.Code)
+	}
+}
+
+// An older month is built in the background on its first request, one per tick.
+func TestMonthlyOlderMonthOnRequest(t *testing.T) {
+	oct := time.Date(2026, 10, 3, 0, 0, 0, 0, time.UTC).Unix()
+	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	s, _ := archServer(t, func() time.Time { return now }, oct, 0)
+	ctx := context.Background()
+	s.refreshMonthly(ctx) // December, then November (the previous month)
+
+	if c := s.past.cache(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC).Unix()); c == nil {
+		t.Fatalf("November not kept warm")
+	}
+	if w := wkGet(s, "/monthly/2026-10"); w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("October before it is built: %d, want 503", w.Code)
+	}
+	s.refreshMonthly(ctx)
+	w := wkGet(s, "/monthly/2026-10")
+	if w.Code != http.StatusOK || w.Header().Get("Cache-Control") != monthlyFinalCacheControl {
+		t.Fatalf("October: %d %q", w.Code, w.Header().Get("Cache-Control"))
+	}
+	nov := wkGet(s, "/monthly/2026-11").Body.String()
+	want := `<a href="/monthly/2026-10" class="plain" rel="prev" aria-label="Previous month">[&lt;]</a> <a href="/monthly/2026-10" class="plain" title="October 2026">[Oct]</a> <span class="bold" aria-current="page">[Nov]</span> <a href="/monthly/2026-12" class="plain" title="December 2026">[Dec]</a> <a href="/monthly/2026-12" class="plain" rel="next" aria-label="Next month">[&gt;]</a>`
+	if !strings.Contains(nov, want) {
+		t.Errorf("November selector: want %s", want)
+	}
+	if w := wkGet(s, "/monthly/2026-09"); w.Code != http.StatusNotFound {
+		t.Errorf("before the first month with data: %d, want 404", w.Code)
+	}
+}
+
+// While the first month with data is unknown (its check failing), a past month
+// within the retention warms up and one beyond it is a 404.
+func TestMonthlyFirstUnknown(t *testing.T) {
+	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	s := monthServer(t, func() time.Time { return now })
+	if w := wkGet(s, "/monthly/2026-11"); w.Code != http.StatusServiceUnavailable {
+		t.Errorf("unknown first, November: %d, want 503", w.Code)
+	}
+	if w := wkGet(s, "/monthly/2025-01"); w.Code != http.StatusNotFound {
+		t.Errorf("unknown first, beyond the retention: %d, want 404", w.Code)
+	}
+	if len(s.past.want) != 0 {
+		t.Errorf("a month was queued before the range was known: %v", s.past.want)
+	}
+}
+
+// A month that began more than 400 days ago is not served even with rows: the
+// TTL has deleted its start, and deleted minutes would count as available.
+func TestMonthRangeRetention(t *testing.T) {
+	now := time.Date(2027, 12, 15, 0, 0, 0, 0, time.UTC) // cut 2026-11-10
+	s := &server{monthly: newMonthlyCache(func() time.Time { return now }), past: newMonthArchive()}
+	s.past.first, s.past.known = time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC).Unix(), true
+	lo, cur, known := s.monthRange(now)
+	if !known || lo.Format(monthlyPathFmt) != "2026-12" || cur.Format(monthlyPathFmt) != "2027-12" {
+		t.Errorf("range %s..%s known %v, want 2026-12..2027-12", lo.Format(monthlyPathFmt), cur.Format(monthlyPathFmt), known)
+	}
+	for _, c := range []struct{ now, want string }{
+		{"2027-12-05", "2026-11"}, // cut 2026-10-31: November is whole
+		{"2027-12-06", "2026-11"}, // cut 2026-11-01 00:00: November begins at the cut
+		{"2027-12-07", "2026-12"}, // cut 2026-11-02: November has lost its first day
+	} {
+		n, _ := time.Parse("2006-01-02", c.now)
+		if got := retentionStart(n).Format(monthlyPathFmt); got != c.want {
+			t.Errorf("retentionStart(%s) = %s, want %s", c.now, got, c.want)
+		}
+	}
+}
+
+func TestMonthNav(t *testing.T) {
+	m := func(y int, mo time.Month) time.Time { return time.Date(y, mo, 1, 0, 0, 0, 0, time.UTC) }
+	labels := func(items []monthNavItem) string {
+		var out []string
+		for _, it := range items {
+			l := it.Label
+			if it.Current {
+				l = "*" + l
+			}
+			out = append(out, l)
+		}
+		return strings.Join(out, " ")
+	}
+	for _, c := range []struct {
+		shown, lo, cur   time.Time
+		want, prev, next string
+	}{
+		{m(2026, 12), m(2026, 12), m(2026, 12), "*Dec", "", ""},
+		{m(2026, 12), m(2026, 1), m(2026, 12), "Oct Nov *Dec", "/monthly/2026-11", ""},
+		{m(2026, 6), m(2026, 1), m(2026, 12), "May *Jun Jul", "/monthly/2026-05", "/monthly/2026-07"},
+		{m(2026, 1), m(2026, 1), m(2026, 12), "*Jan Feb Mar", "", "/monthly/2026-02"},
+		{m(2027, 1), m(2026, 6), m(2027, 2), "Dec 2026 *Jan Feb", "/monthly/2026-12", "/monthly/2027-02"},
+	} {
+		items, prev, next := monthNav(c.shown, c.lo, c.cur)
+		if got := labels(items); got != c.want || prev != c.prev || next != c.next {
+			t.Errorf("shown %s: %q prev %q next %q, want %q %q %q", c.shown.Format(monthlyPathFmt), got, prev, next, c.want, c.prev, c.next)
 		}
 	}
 }
