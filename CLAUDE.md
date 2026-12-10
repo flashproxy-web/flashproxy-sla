@@ -328,7 +328,8 @@ yet.** Its HTML responses come back `cf-cache-status: DYNAMIC` even though the o
   Every website rollup (overview, package pages, `/sla`, weekly, monthly, incidents) goes through it.
   The worker does not merge and does not need to while the probes write a single key per product: its
   thresholds (`slo.package_degraded_ms`, `package_down_success_pct`) are keyed by the stored probe name,
-  so live rows under an alt key (`resi`, `lite`, `mobile`) get their own threshold in events and alerts.
+  so live rows under an alt key (`resi`, `lite`, `mobile`) get their own threshold in events and alerts
+  only if the map has that exact alt key (`residential` does not cover `resi` rows; unlisted = global default).
   What it lacks is the merge itself: its events and Discord alerts name the stored (alt) key, and once
   probes start writing the short keys (KAN-412, linked to KAN-403) it would judge the old and new key as
   two packages during the overlap. Give the worker the merge before moving the probes.
@@ -343,7 +344,10 @@ yet.** Its HTML responses come back `cf-cache-status: DYNAMIC` even though the o
   applies it, so the rollup, per-vantage detail, events, alerts and `IncidentsSQL` all follow it; it is
   published in `/api/meta`'s `slo` block. The worker keys it by probe package name, the website by short
   key. Both binaries refuse to start on a bad key or value (`slo.CheckPackageDownSuccessPct`) and log each
-  override. **Set the same map in `worker.json` and `website.json`**: with it in only one, the page
+  override. **Set the same map in `worker.json` and `website.json`, and while a product's probes still
+  write its alt key, list both the short and the alt key with the same value** (e.g. `"residential": 50,
+  "resi": 50`): the website uses only the short key and ignores the alt one, the worker uses only the
+  stored (alt) key. With a key in only one file, the page
   (status, uptime, `/incidents`, `/sla` credits) and the worker's events and Discord alerts disagree on
   which minutes are Down. The examples set `mobile` to 50 (3 checks a minute: 2 failures = Down, 1 is not).
 - The credit port in `flash-staff-dash` does not yet read the per-package thresholds (`target_ms` or

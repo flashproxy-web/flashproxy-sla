@@ -195,7 +195,8 @@ allowed); a worker config with a `packages` key refuses to start:
   vantage and minute: the short-key row wins, else the alt row, never both. `alt == short` is a no-op;
   chains, duplicate alts, invalid alts and empty names stop the website and the worker at startup. The worker does not
   merge (KAN-412); its thresholds are keyed by the stored probe name, so rows under an alt key still
-  get their own threshold, and its events and alerts use that stored name.
+  get their own threshold, but only when `slo.package_degraded_ms` / `package_down_success_pct` hold that
+  exact alt key (a short-key entry does not apply to alt-key rows), and its events and alerts use that stored name.
 - `name` — display text (cards, package page, incident chips and rows); absent = the short key.
 - `target_ms` — Degraded threshold in whole ms, minimum 1; absent or invalid falls back to
   `slo.degraded_avg_ms` (50).
