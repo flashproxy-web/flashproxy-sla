@@ -99,10 +99,17 @@ the wrong PID (the proxy) was killed while chasing the port conflict. Do NOT rep
    Run cloudflared as a service. (This is the only public way in — workers come over Nebula,
    never the tunnel — no inbound firewall ports, TLS handled by Cloudflare, origin IP hidden.)
    Right after it starts, run the admin checks of step 7 (fake passwords) to confirm the rule holds.
+6b. Nebula path for remote workers (`deploy/CLICKHOUSE-SETUP.md` §7.3): ClickHouse stays on
+   loopback; on the box allow `HTTP_PORT/tcp` in the Nebula firewall for group `sla-worker` only,
+   `ufw allow in on nebula1 from <nebula-net> to any port HTTP_PORT proto tcp`, add a `*nat`
+   `PREROUTING -i nebula1 --dport HTTP_PORT -j DNAT --to-destination 127.0.0.1:HTTP_PORT` to
+   `/etc/ufw/before.rules`, and set `net/ipv4/conf/all/route_localnet=1` in `/etc/ufw/sysctl.conf`
+   (never DNAT to 127.0.0.1 on a public interface). Remote workers use
+   `http://<box-nebula-ip>:HTTP_PORT`; a worker `SELECT 1` from a vantage must return `1`.
 7. End-to-end verification (from any machine):
    - `curl https://ch.flashproxy.com/ -H 'X-ClickHouse-User: flashproxy-status-public' -H 'X-ClickHouse-Key: <public-pw>' -d 'SELECT 1'` → `1`
    - public user INSERT must FAIL; worker user INSERT through the tunnel must FAIL too
-     (Cloudflare 403; workers write over Nebula, never the tunnel); admin must be
+     (Cloudflare 403; workers write over Nebula, step 6b, never the tunnel); admin must be
      unreachable via the tunnel: with a FAKE password, `X-ClickHouse-User: sla_admin`, `?user=sla_admin`
      and `-u sla_admin:x` must each get Cloudflare's 403, not a ClickHouse 516 (§8 #4 of the guide).
    - public user reading **system tables must FAIL**: `... -d 'SELECT * FROM system.users'`

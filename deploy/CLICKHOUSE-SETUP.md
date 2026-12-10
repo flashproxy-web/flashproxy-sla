@@ -31,7 +31,8 @@ public / auditors, staff-dash statements                          │     (Click
 ```
 
 Workers and the website never use the tunnel; only the public reader and the statements
-writer do (§7.1).
+writer do (§7.1). Remote workers reach the loopback listener through a DNAT on the Nebula
+interface (§7.3).
 
 Four users, separated by what they may touch — this split is the reason the published
 numbers are trustworthy, so preserve it:
@@ -487,6 +488,51 @@ systemctl status cloudflared --no-pager
 
 Right after cloudflared starts, run §8 #4 (fake passwords) to confirm the rule holds.
 
+### 7.3 Nebula path for remote workers
+
+ClickHouse listens only on loopback, so remote vantage workers reach it over Nebula through a DNAT
+on the box: Nebula address `:HTTP_PORT` → `127.0.0.1:HTTP_PORT`. Four pieces, all needed (examples
+use the live Nebula network `192.168.100.0/24`, tun `nebula1`, the box at `192.168.100.1`):
+
+1. Nebula firewall (the lighthouse/box config), inbound from the workers' group only:
+   ```yaml
+   firewall:
+     inbound:
+       - port: HTTP_PORT
+         proto: tcp
+         groups:
+           - sla-worker
+   ```
+2. Host firewall: allow the port on the Nebula interface from the Nebula network only:
+   ```bash
+   ufw allow in on nebula1 from 192.168.100.0/24 to any port HTTP_PORT proto tcp
+   ```
+3. DNAT to loopback, in `/etc/ufw/before.rules` (its own `*nat` table, before `*filter`):
+   ```
+   *nat
+   :PREROUTING ACCEPT [0:0]
+   -A PREROUTING -i nebula1 -p tcp --dport HTTP_PORT -j DNAT --to-destination 127.0.0.1:HTTP_PORT
+   COMMIT
+   ```
+4. Let the kernel route to `127.0.0.1` from another interface, or it drops the DNATed packets:
+   `net/ipv4/conf/all/route_localnet=1` in `/etc/ufw/sysctl.conf`, then `ufw reload`. It is set
+   for `all` because `nebula1` may not exist yet when sysctls are applied. It is harmless only while
+   this DNAT is the only rule that points at `127.0.0.1`: never add one on a public interface.
+
+The worker config on a vantage then uses `"url": "http://192.168.100.1:HTTP_PORT"`; the worker
+and the website on the box itself keep `http://127.0.0.1:HTTP_PORT`.
+
+Access control: only Nebula peers whose certificate carries the `sla-worker` group, on this one
+port; ClickHouse itself still listens on loopback only. The admin cannot log in this way: a DNATed
+connection keeps its `192.168.100.x` source, which is not an address of this host, so the admin's
+loopback `<networks>` entry does not match it (§4.2).
+
+Check from a vantage: `curl -sS http://192.168.100.1:HTTP_PORT/ -H 'X-ClickHouse-User: flashproxy-status-worker' -H "X-ClickHouse-Key: $SLA_WORKER_PASSWORD" -d 'SELECT 1'`
+returns `1`; from a Nebula host outside the `sla-worker` group the port does not answer.
+
+On the live box (`ash01`) these files are managed by zest in `dev/config` (modules `nebula` and
+`ufw`): change them there, not by hand.
+
 ---
 
 ## 8. Verification — do this before announcing the endpoint
@@ -545,7 +591,7 @@ config, with `${ENV}` expansion so passwords never sit in the file. In this depl
 the configs are `/opt/flashproxy/sla/worker.json` and `website.json`, and the passwords
 come from the root-only env files next to them (`worker.env`, `website.env`). The worker and the
 website on the box use `http://127.0.0.1:HTTP_PORT`; remote vantage workers use the box's Nebula
-address. Never point a worker or the website at the tunnel hostname: Cloudflare blocks them (§7.1).
+address (`http://192.168.100.1:HTTP_PORT`, §7.3). Never point a worker or the website at the tunnel hostname: Cloudflare blocks them (§7.1).
 
 To change the CH endpoint, hot-patch the config on the box, restart the unit, and then
 update the file in whichever config repo is canonical:
