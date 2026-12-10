@@ -24,8 +24,9 @@ const MonthFinalAfter = 6 * time.Hour
 //
 // For a month that has not ended, ElapsedMin (E) is the minutes of the month that
 // have been classified: from the month's start to DataEnd, the end of the newest
-// bar (the minute in progress and a newest minute dropped by the race rule are
-// not counted: nobody has measured them yet). SoFarPct = (E − I) / E × 100 is the
+// COMPLETED bar. The minute in progress is never counted, even when it already
+// has rows (its classification can still change), nor is a newest minute
+// dropped by the race rule. SoFarPct = (E − I) / E × 100 is the
 // figure so far. Pct is then the month figure as it stands: the value the month
 // ends at if no further impact minute happens, i.e. the BEST it can still end at
 // (only late rows correcting an already counted minute can raise it). Neither is
@@ -67,8 +68,9 @@ func MonthBounds(t time.Time) (start, end int64) {
 // MonthAvailabilityFromBars computes the month [start, end) from classified
 // package bars (PackageRollup.Bars, e.g. from RollupPackagesRange), ascending by
 // minute. Bars outside the month are ignored; minutes without a bar count as
-// available, like no_data bars. While the month runs, E ends at the newest bar in
-// the month. start and end are cut to whole minutes.
+// available, like no_data bars. Only completed minutes count: a bar whose minute
+// has not ended by now is ignored. While the month runs, E ends at the newest
+// completed bar. start and end are cut to whole minutes.
 func MonthAvailabilityFromBars(bars []Bar, start, end int64, now time.Time) MonthAvailability {
 	start -= start % 60
 	end -= end % 60
@@ -80,7 +82,7 @@ func MonthAvailabilityFromBars(bars []Bar, start, end int64, now time.Time) Mont
 	m.Ended = n >= end
 	m.Final = n >= m.FinalAt
 	for _, b := range bars {
-		if b.T < start || b.T >= end || b.T > n { // a bar after now cannot exist: ignored
+		if b.T < start || b.T >= end || b.T+60 > n { // not completed by now
 			continue
 		}
 		m.count(b)
@@ -91,23 +93,25 @@ func MonthAvailabilityFromBars(bars []Bar, start, end int64, now time.Time) Mont
 }
 
 // WithTail extends a running month with newer classified bars (ascending by
-// minute, e.g. the overview's window): bars at or after DataEnd and inside the
-// month are counted and DataEnd moves to the newest. Bars before DataEnd are
-// already counted and skipped. It reports false, and changes nothing, when the
+// minute, e.g. the overview's window): completed bars (minute ended by now) at or
+// after DataEnd and inside the month are counted and DataEnd moves to the newest.
+// Bars before DataEnd are already counted and skipped; a change to one of them
+// (late rows) shows at the month's next refresh. It reports false, and changes nothing, when the
 // tail does not start at DataEnd (a gap: minutes neither side has classified,
 // whose impact would be missed) or skips a minute. An ended month is returned as
 // it is.
-func (m MonthAvailability) WithTail(bars []Bar) (MonthAvailability, bool) {
+func (m MonthAvailability) WithTail(bars []Bar, now time.Time) (MonthAvailability, bool) {
 	if m.Ended {
 		return m, true
 	}
 	out := m
 	next := m.DataEnd
+	n := now.Unix()
 	for _, b := range bars {
 		if b.T < next {
 			continue
 		}
-		if b.T >= m.End {
+		if b.T >= m.End || b.T+60 > n {
 			break
 		}
 		if b.T != next {
@@ -244,7 +248,7 @@ var MonthAvailabilityDefinition = map[string]any{
 	"monthly_availability": "(T - I) / T x 100, per product, per calendar month (UTC)",
 	"impact_minutes":       "I = Down minutes + 0.5 x Degraded minutes (each minute classified as in 'slo': cross-vantage Down, best-vantage Degraded)",
 	"total_minutes":        "T = every minute of the calendar month, UTC (44640 for a 31-day month); minutes without monitoring data count as available",
-	"so_far":               "while the month runs: (E - I) / E x 100, E = minutes of the month classified so far (month start to the end of the newest classified minute; the minute in progress and a newest minute whose rows have not landed are not counted); (T - I) / T is then the month figure as it stands: what the month ends at if nothing else goes wrong (only late rows correcting a counted minute can raise it)",
+	"so_far":               "while the month runs: (E - I) / E x 100, E = minutes of the month classified so far (month start to the end of the newest completed minute; the minute in progress and a newest minute whose rows have not landed are not counted); (T - I) / T is then the month figure as it stands: what the month ends at if nothing else goes wrong (only late rows correcting a counted minute can raise it)",
 	"coverage":             "minutes with monitoring data / E while the month runs, / T once it ended",
 	"shown_as":             "the one SLA percentage of the site: per month on /monthly, and the current month's figure (T - I) / T on the overview cards, the package pages (both extended to the live window's newest minute) and /weekly; rounded down to 3 decimals",
 	"threshold_compare":    "exact, before any rounding: below 99.9% iff 2I x 1000 > 2T (I/T > 0.001); displayed figures are rounded down",

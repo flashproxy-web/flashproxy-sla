@@ -161,9 +161,9 @@ Shared `internal/` packages:
   `Impact2` = 2I is an integer; 99.9% of a 31-day month allows 44.64 impact minutes, so 44 down
   minutes pass and 45 fail); display rounds DOWN (`FloorPct`, 3 decimals), never before a
   comparison. A running month also has so-far (E − I)/E (E = classified minutes, month start to
-  `DataEnd`, the end of the newest bar: the minute in progress and a race-dropped newest minute are not
-  counted) and coverage (monitored / E, or / T once ended); a month is final at its end + 6 h
-  (`MonthFinalAfter`). `WithTail` extends a running month with newer contiguous bars and refuses a gap.
+  `DataEnd`, the end of the newest COMPLETED bar: the minute in progress, even with rows, and a
+  race-dropped newest minute are not counted) and coverage (monitored / E, or / T once ended); a month is final at its end + 6 h
+  (`MonthFinalAfter`). `WithTail(bars, now)` extends a running month with newer contiguous completed bars and refuses a gap.
   **One SLA percentage on every page (owner decision 2026-12-10):** the current month's (T − I)/T is
   the only percentage shown on the overview cards, the package pages and `/weekly`
   (`cmd/website` `monthFigure`: the current month's cache, plus, on the cards, the overview window's

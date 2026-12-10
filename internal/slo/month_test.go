@@ -143,20 +143,23 @@ func TestMonthAvailabilityHalfDegraded(t *testing.T) {
 	}
 }
 
-// A running month: so far divides by the classified minutes (to the newest bar),
-// the month figure by T; coverage is over the classified minutes; bars after now
-// are ignored.
+// A running month: so far divides by the completed classified minutes, the month
+// figure by T; coverage is over the classified minutes; the minute in progress
+// (even with rows, here down) and bars after now are ignored.
 func TestMonthAvailabilityRunning(t *testing.T) {
-	now := time.Date(2026, 12, 9, 12, 0, 30, 0, time.UTC) // 8.5 days + the current minute
-	elapsed := 8*1440 + 720 + 1
+	now := time.Date(2026, 12, 9, 12, 0, 30, 0, time.UTC) // 8.5 days completed + the minute in progress
+	elapsed := 8*1440 + 720 + 1                           // bars, the minute in progress included
 	from := time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC).Unix()
 	mon := int((now.Unix()-from)/60 + 1)
 	bars := append(monthBars(decStart, elapsed-mon, "no_data"), monthBars(from, mon, "operational")...)
 	bars[len(bars)-10].Status = "down"
 	bars[len(bars)-20].Status = "down"
+	bars[len(bars)-1].Status = "down"                                         // 12:00, in progress: ignored
 	bars = append(bars, monthBars(now.Unix()-now.Unix()%60+60, 5, "down")...) // future: ignored
 	m := MonthAvailabilityFromBars(bars, decStart, decEnd, now)
-	if m.ElapsedMin != elapsed || m.MonitoredMin != mon || m.DownMin != 2 || m.Ended || m.Final {
+	elapsed--
+	mon--
+	if m.ElapsedMin != elapsed || m.MonitoredMin != mon || m.DownMin != 2 || m.DataEnd != now.Unix()-30 || m.Ended || m.Final {
 		t.Fatalf("%+v", m)
 	}
 	if want := float64(elapsed-2) / float64(elapsed) * 100; m.SoFarPct != want {
@@ -183,8 +186,11 @@ func TestMonthAvailabilityRunning(t *testing.T) {
 	if m := MonthAvailabilityFromBars(nil, decStart, decEnd, time.Unix(decStart, 0)); m.ElapsedMin != 0 || m.DataEnd != decStart {
 		t.Errorf("first minute, no bar: E = %d", m.ElapsedMin)
 	}
-	if m := MonthAvailabilityFromBars(monthBars(decStart, 1, "operational"), decStart, decEnd, time.Unix(decStart+30, 0)); m.ElapsedMin != 1 || m.CoverageText() != "100.0" {
-		t.Errorf("first minute with its bar: E = %d coverage %s", m.ElapsedMin, m.CoverageText())
+	if m := MonthAvailabilityFromBars(monthBars(decStart, 1, "operational"), decStart, decEnd, time.Unix(decStart+30, 0)); m.ElapsedMin != 0 {
+		t.Errorf("first minute with its bar, in progress: E = %d", m.ElapsedMin)
+	}
+	if m := MonthAvailabilityFromBars(monthBars(decStart, 1, "operational"), decStart, decEnd, time.Unix(decStart+60, 0)); m.ElapsedMin != 1 || m.CoverageText() != "100.0" {
+		t.Errorf("first minute completed: E = %d coverage %s", m.ElapsedMin, m.CoverageText())
 	}
 }
 
@@ -208,7 +214,7 @@ func TestMonthAvailabilityWithTail(t *testing.T) {
 	tail[70].Status = "down"                                                                          // 02:10
 	tail[80].Status = "degraded"
 	tail[89].Status = "no_data"
-	m, ok := base.WithTail(tail)
+	m, ok := base.WithTail(tail, now)
 	if !ok || m.ElapsedMin != 150 || m.DataEnd != decStart+150*60 || m.DownMin != 1 || m.DegradedMin != 1 || m.MonitoredMin != 149 || m.Impact2 != 3 {
 		t.Fatalf("ok %v %+v", ok, m)
 	}
@@ -219,26 +225,38 @@ func TestMonthAvailabilityWithTail(t *testing.T) {
 		t.Errorf("Pct = %v, want %v", m.Pct, want)
 	}
 	// The same minutes again add nothing.
-	if again, ok := m.WithTail(tail); !ok || again != m {
+	if again, ok := m.WithTail(tail, now); !ok || again != m {
 		t.Errorf("tail counted twice: %+v", again)
 	}
 	// A tail that starts after DataEnd leaves minutes unclassified: refused.
-	if got, ok := base.WithTail(monthBars(decStart+125*60, 10, "operational")); ok || got != base {
+	if got, ok := base.WithTail(monthBars(decStart+125*60, 10, "operational"), now); ok || got != base {
 		t.Errorf("gap accepted: %v %+v", ok, got)
 	}
 	// A tail that skips a minute: refused.
 	holed := append(monthBars(decStart+120*60, 3, "operational"), monthBars(decStart+124*60, 3, "operational")...)
-	if _, ok := base.WithTail(holed); ok {
+	if _, ok := base.WithTail(holed, now); ok {
 		t.Errorf("hole accepted")
 	}
 	// Bars after the month are not counted.
 	late := MonthAvailabilityFromBars(monthBars(decEnd-120, 2, "operational"), decStart, decEnd, time.Unix(decEnd-1, 0))
-	if m, ok := late.WithTail(monthBars(decEnd-60, 5, "down")); !ok || m.DownMin != 0 || m.DataEnd != decEnd {
+	if m, ok := late.WithTail(monthBars(decEnd-60, 5, "down"), time.Unix(decEnd+300, 0)); !ok || m.DownMin != 1 || m.DataEnd != decEnd {
 		t.Errorf("past the month: ok %v %+v", ok, m)
+	}
+	// The minute in progress is not counted, even with rows; once completed it is,
+	// with the status it ends with.
+	prog := monthBars(decStart+120*60, 3, "operational") // 02:00, 02:01, 02:02 (in progress at 02:02:20)
+	prog[2].Status = "operational"
+	at := time.Unix(decStart+122*60+20, 0)
+	if m, ok := base.WithTail(prog, at); !ok || m.DataEnd != decStart+122*60 || m.ElapsedMin != 122 {
+		t.Errorf("in progress counted: %+v", m)
+	}
+	prog[2].Status = "down" // 02:02 ends down
+	if m, ok := base.WithTail(prog, at.Add(time.Minute)); !ok || m.DownMin != 1 || m.DataEnd != decStart+123*60 {
+		t.Errorf("completed minute: %+v", m)
 	}
 	// Ended: unchanged.
 	ended := MonthAvailabilityFromBars(nil, decStart, decEnd, time.Unix(decEnd, 0))
-	if m, ok := ended.WithTail(monthBars(decEnd-60, 1, "down")); !ok || m != ended {
+	if m, ok := ended.WithTail(monthBars(decEnd-60, 1, "down"), time.Unix(decEnd, 0)); !ok || m != ended {
 		t.Errorf("ended month changed: %+v", m)
 	}
 }

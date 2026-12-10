@@ -264,7 +264,7 @@ func (s *server) monthFigure(pkg string, tail []slo.Bar, now time.Time) (slo.Mon
 				if tail == nil {
 					return *r.Month, true
 				}
-				return r.Month.WithTail(tail)
+				return r.Month.WithTail(tail, now)
 			}
 		}
 	}

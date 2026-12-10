@@ -594,8 +594,9 @@ func TestMonthFigure(t *testing.T) {
 	if !ok || m.DownMin != 2 || m.DataEnd != cached+5*60 || m.PctText() != "99.995" {
 		t.Errorf("with the window: %v %+v %s", ok, m, m.PctText())
 	}
-	// The cache 2 hours old (refresh failing): the window leaves a gap, no figure.
-	if _, ok := s.monthFigure("isp", wkBars(cached+30*60, 90, "operational"), now); ok {
+	// The window starting after the cache's data end (refresh failing for longer
+	// than the window): a gap, no figure.
+	if _, ok := s.monthFigure("isp", wkBars(cached+2*60, 3, "operational"), now); ok {
 		t.Errorf("gap accepted")
 	}
 	// The month turned, January not cached yet: the window covers it from its start.
