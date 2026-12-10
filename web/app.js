@@ -246,14 +246,20 @@ function initCards(host, only) {
         const act = document.activeElement;
         let focus = null;
         if (act && card.el.contains(act)) {
-          focus = act.classList.contains("vchip") ? { v: act.dataset.v } : { name: true };
+          if (act.classList.contains("vchip")) focus = { v: act.dataset.v };
+          else if (act.matches(".comp-bot .right a")) focus = { month: true };
+          else focus = { name: true };
         }
         card.el.innerHTML = cardHTML(c, v, win, card.lay);
         card.sig = sig;
         if (focus) {
-          const target = focus.name
-            ? card.el.querySelector(".comp-name")
-            : Array.from(card.el.querySelectorAll(".vchip")).find((b) => b.dataset.v === focus.v);
+          // The month link may be gone (no figure while the server warms up):
+          // fall back to the product name.
+          const target = focus.month
+            ? card.el.querySelector(".comp-bot .right a") || card.el.querySelector(".comp-name")
+            : focus.name
+              ? card.el.querySelector(".comp-name")
+              : Array.from(card.el.querySelectorAll(".vchip")).find((b) => b.dataset.v === focus.v);
           if (target) target.focus();
         }
       }
