@@ -424,7 +424,7 @@ exists, and the admin is never exposed. One WAF custom rule on the zone, action 
 
 ```
 (http.host eq "ch.flashproxy.com")
-and not (http.request.uri.path eq "/ping")
+and not (http.request.uri.path eq "/ping" and http.request.method in {"GET" "HEAD"})
 and (
   len(http.request.headers["x-clickhouse-user"]) eq 0
   or not all(http.request.headers["x-clickhouse-user"][*] in
@@ -434,7 +434,8 @@ and (
 ```
 
 Through the tunnel only `X-ClickHouse-User`/`X-ClickHouse-Key` logins pass, and only for the listed
-users. List exactly the users that connect through the tunnel: on the live box the public reader and
+users. Only `GET`/`HEAD /ping` (the health check, no login) is exempt: any other method on `/ping`
+goes through the user check, so a future handler change cannot turn it into a way around the rule. List exactly the users that connect through the tunnel: on the live box the public reader and
 the statements writer of `flash-staff-dash`. The worker and the website connect locally or over
 Nebula (§0) and must **never** be added: a worker login through the tunnel is blocked (§8 #5).
 
@@ -516,6 +517,7 @@ curl -sS "$CH/?user=sla_admin&password=x" -d 'SELECT 1'
 curl -sS "$CH/?us%65r=sla_admin&password=x" -d 'SELECT 1'
 curl -sS -u sla_admin:x "$CH/" -d 'SELECT 1'
 curl -sS "$CH/" -d 'SELECT 1'                                 # no login at all
+curl -sS -H 'X-ClickHouse-User: sla_admin' -H 'X-ClickHouse-Key: x' "$CH/ping" -d 'SELECT 1'   # POST /ping
 #    and these reach ClickHouse but must be refused there (516, mixed authentication):
 curl -sS "${PUB[@]}" "$CH/?user=sla_admin&password=x" -d 'SELECT 1'
 curl -sS "${PUB[@]}" -u sla_admin:x "$CH/" -d 'SELECT 1'
@@ -532,7 +534,7 @@ curl -sS "${PUB[@]}" "$CH/?query=SELECT%20timezone()"        # -> UTC
 
 If #3 succeeds, `select_from_system_db_requires_grant` is not in effect — do not expose
 the tunnel until it is. If any #4 request reaches ClickHouse as `sla_admin` (a 516 from
-the first five, or a `1`), the §7.1 rule is missing or wrong: fix it before going on.
+the first six, or a `1`), the §7.1 rule is missing or wrong: fix it before going on.
 
 ---
 
