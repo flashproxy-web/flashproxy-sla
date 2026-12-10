@@ -71,7 +71,7 @@
       </div>
       {{end}}
     </section>
-    <p class="inc-note">{{.EventsTotal}} event{{if ne .EventsTotal 1}}s{{end}} in {{.Title}}{{if .EventsMore}} &middot; + {{.EventsMore}} more, see <a href="/incidents">past incidents</a>{{end}}</p>
+    <p class="inc-note">{{.EventsTotal}} event{{if ne .EventsTotal 1}}s{{end}} in {{.Title}}{{if .EventsMore}} &middot; + {{.EventsMore}} more{{if .InIncidents}}, see <a href="/incidents">past incidents</a>{{end}}{{end}}</p>
     {{else if .OverallHasData}}
     <div class="banner" data-status="operational">
       <span class="dot"></span>
@@ -84,7 +84,7 @@
     </div>
     {{end}}
 
-    <p class="inc-note">{{if .MonthFinal}}This month is final: the page no longer changes.{{else}}This page is rebuilt every 5 minutes and may be cached for up to an hour.{{end}} Events here are cut at the edges of the month and can differ at those edges from <a href="/incidents">past incidents</a>, which covers the last 30 days and carries the official statements.</p>
+    <p class="inc-note">{{if .MonthFinal}}This month is final: the page no longer changes.{{else}}This page is rebuilt every 5 minutes and may be cached for up to an hour.{{end}}{{if .InIncidents}} Events here are cut at the edges of the month and can differ at those edges from <a href="/incidents">past incidents</a>, which covers the last 30 days and carries the official statements.{{else}} Events here are cut at the edges of the month.{{end}}</p>
 
     {{template "footer" .}}
   </div>

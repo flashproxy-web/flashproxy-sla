@@ -29,6 +29,7 @@ import (
 	"fmt"
 	"html/template"
 	"log"
+	"math"
 	"net/http"
 	"regexp"
 	"strings"
@@ -42,7 +43,7 @@ const (
 	monthlyTick       = time.Minute
 	monthlyEvery      = 5 * time.Minute // same cadence as /weekly
 	monthlyStale      = 15 * time.Minute
-	monthlyMaxEvents  = 20
+	monthlyMaxEvents  = 20 // while the month runs; an ended month lists every event
 	monthlyTitleFmt   = "January 2006"
 	monthlyPathFmt    = "2006-01"
 	monthlyCurOpenEnd = "ongoing at data end"
@@ -129,7 +130,14 @@ func (s *server) fetchMonth(start time.Time) func(context.Context) (*weeklyData,
 			row.Month = &ma
 			return row, evs
 		}
-		d := buildPeriod(prs, s.cfg, rowOf, monthlyMaxEvents)
+		// An ended month is the record of that month and may lie outside
+		// /incidents' 30 days: every event is listed. A running month keeps the cap
+		// and points at /incidents for the rest.
+		maxEvents := monthlyMaxEvents
+		if now.Unix() >= to {
+			maxEvents = math.MaxInt
+		}
+		d := buildPeriod(prs, s.cfg, rowOf, maxEvents)
 		d.MonthStart = from
 		ma := slo.MonthAvailabilityFromBars(nil, from, to, now)
 		d.MonthEnded, d.MonthFinal, d.MonthFinalAt = ma.Ended, ma.Final, ma.FinalAt
@@ -185,6 +193,10 @@ type monthlyView struct {
 
 	Months             []monthNavItem // the selector's month links
 	PrevPath, NextPath string         // the months before and after; "" at either end
+
+	// InIncidents: the month overlaps /incidents' window (the last 30 days), so
+	// the page may point there for events and statements.
+	InIncidents bool
 }
 
 // handleMonthlyRedirect serves /monthly: a 302 to the current month, no-cache (it
@@ -257,8 +269,9 @@ func (s *server) handleMonthly(w http.ResponseWriter, r *http.Request) {
 
 		DegradedForMin: degradedForMin(s.cfg),
 
-		TotalMin: int((start.AddDate(0, 1, 0).Unix() - start.Unix()) / 60),
-		FinalAt:  time.Unix(d.MonthFinalAt, 0).UTC().Format(weeklyTimeFmt),
+		TotalMin:    int((start.AddDate(0, 1, 0).Unix() - start.Unix()) / 60),
+		InIncidents: start.AddDate(0, 1, 0).After(now.Add(-incidentsWindowMin * time.Minute)),
+		FinalAt:     time.Unix(d.MonthFinalAt, 0).UTC().Format(weeklyTimeFmt),
 	}
 	if !start.Before(lo) {
 		v.Months, v.PrevPath, v.NextPath = monthNav(start, lo, cur)

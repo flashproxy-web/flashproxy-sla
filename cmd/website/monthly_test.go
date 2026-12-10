@@ -643,3 +643,58 @@ func TestOverviewMonthFigure(t *testing.T) {
 		t.Errorf("month figure %+v (cache to %d)", m, upto)
 	}
 }
+
+// An ended month lists every event (no cap); a month outside /incidents' 30 days
+// does not point there.
+func TestMonthlyEndedListsAllEvents(t *testing.T) {
+	oct := time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC).Unix()
+	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC) // October ended > 30 days ago
+	s := monthServer(t, func() time.Time { return now })
+	rangeRe := regexp.MustCompile(`ts >= toDateTime\((\d+), 'UTC'\) AND ts < toDateTime\((\d+), 'UTC'\)`)
+	ch := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query().Get("query")
+		if strings.Contains(q, "min(ts)") {
+			fmt.Fprintf(w, `{"data":[{"first":%d}]}`, oct)
+			return
+		}
+		m := rangeRe.FindStringSubmatch(q)
+		from, _ := strconv.ParseInt(m[1], 10, 64)
+		to, _ := strconv.ParseInt(m[2], 10, 64)
+		in := oct >= from && oct < to
+		if strings.Contains(q, "DISTINCT package") {
+			if in {
+				io.WriteString(w, `{"data":[{"package":"isp"}]}`)
+			} else {
+				io.WriteString(w, `{"data":[]}`)
+			}
+			return
+		}
+		var rows []string
+		for k := int64(0); in && k < 250; k++ { // 25 down minutes, each its own event
+			succ := 100
+			if k%10 == 0 {
+				succ = 0
+			}
+			rows = append(rows, fmt.Sprintf(`{"package":"isp","vantage":"v1","t":%d,"response_ms_avg":10,"success_pct":%d,"samples":3}`, oct+k*60, succ))
+		}
+		fmt.Fprintf(w, `{"data":[%s]}`, strings.Join(rows, ","))
+	}))
+	t.Cleanup(ch.Close)
+	s.ch = chstore.New(ch.URL, "sla", "u", "p")
+
+	s.refreshMonthly(context.Background())
+	if w := wkGet(s, "/monthly/2026-10"); w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("October before it is built: %d", w.Code)
+	}
+	s.refreshMonthly(context.Background())
+	body := wkGet(s, "/monthly/2026-10").Body.String()
+	if n := strings.Count(body, `class="inc"`); n != 25 {
+		t.Errorf("%d events listed, want all 25", n)
+	}
+	if !strings.Contains(body, `<p class="inc-note">25 events in October 2026</p>`) || strings.Contains(body, `<a href="/incidents">`) {
+		t.Errorf("October: wrong event note, or a body link to /incidents (the header's is class=plain)")
+	}
+	if !strings.Contains(body, "Events here are cut at the edges of the month.</p>") {
+		t.Errorf("October: footer note")
+	}
+}
