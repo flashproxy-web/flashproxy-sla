@@ -20,15 +20,18 @@ Everything below assumes Ubuntu/Debian with systemd and root access.
 ## 0. What you are building
 
 One small, dedicated, single-node ClickHouse holding a few hundred rows/minute of
-synthetic probe data. It is reached **only** over loopback plus a Cloudflare tunnel —
-there is no inbound firewall port and the origin IP stays hidden.
+synthetic probe data. It is reached **only** over loopback, Nebula and a Cloudflare tunnel —
+there is no open inbound firewall port and the origin IP stays hidden.
 
 ```
-workers (3 vantages) ──┐
-                       ├──▶ https://ch.flashproxy.com ──▶ cloudflared ──▶ 127.0.0.1:HTTP_PORT
-website ───────────────┤                                                   (ClickHouse)
-public / auditors ─────┘
+worker + website on the box ─────────────────────────────────────┐
+remote vantage workers ──▶ Nebula (encrypted, 192.168.100.0/24) ─┼──▶ 127.0.0.1:HTTP_PORT
+public / auditors, staff-dash statements                          │     (ClickHouse)
+   ──▶ https://ch.flashproxy.com ──▶ Cloudflare WAF ──▶ cloudflared ┘
 ```
+
+Workers and the website never use the tunnel; only the public reader and the statements
+writer do (§7.1).
 
 Four users, separated by what they may touch — this split is the reason the published
 numbers are trustworthy, so preserve it:
@@ -411,7 +414,7 @@ the root-only env files in `/opt/flashproxy/sla` (`worker.env`, `website.env`), 
 
 ## 7. Expose it through Cloudflare
 
-The tunnel is the only thing that makes ClickHouse reachable: no inbound ports, TLS
+The tunnel is the only public way in (workers come over Nebula, §0): no inbound ports, TLS
 terminated by Cloudflare, origin IP hidden.
 
 ```bash
@@ -458,8 +461,8 @@ and (
 
 Through the tunnel only `X-ClickHouse-User`/`X-ClickHouse-Key` logins pass, and only for the listed
 users. List exactly the users that connect through the tunnel: on the live box the public reader and
-the statements writer of `flash-staff-dash`; the worker and the website there connect locally or over
-Nebula. If your workers write through the tunnel (the diagram in §0), add `flashproxy-status-worker`.
+the statements writer of `flash-staff-dash`. The worker and the website connect locally or over
+Nebula (§0) and must **never** be added: a worker login through the tunnel is blocked (§8 #5).
 
 Why the header alone is enough: when an `X-ClickHouse-User`/`-Key` header is present, ClickHouse
 (26.8, `authenticateUserByHTTP.cpp`) refuses a request that also carries `?user=`/`?password=`
@@ -510,9 +513,10 @@ curl -sS "$CH/" -d 'SELECT 1'                                 # no login at all
 curl -sS "${PUB[@]}" "$CH/?user=sla_admin&password=x" -d 'SELECT 1'
 curl -sS "${PUB[@]}" -u sla_admin:x "$CH/" -d 'SELECT 1'
 
-# 5. worker user CAN write (only if workers write through the tunnel, see §7.1)
-curl -sS -H 'X-ClickHouse-User: flashproxy-status-worker' -H "X-ClickHouse-Key: $SLA_WORKER_PASSWORD" "$CH/" \
-  --data-binary "INSERT INTO sla.events (type,message) VALUES ('deploy','ch bootstrap')"
+# 5. worker user is blocked through the tunnel (workers write over Nebula, §0). FAKE password;
+#    must be Cloudflare's 403. The worker's own writes are checked in §9 ("Confirm data is landing").
+curl -sS -H 'X-ClickHouse-User: flashproxy-status-worker' -H 'X-ClickHouse-Key: x' "$CH/" \
+  --data-binary "INSERT INTO sla.events (type,message) VALUES ('x','x')"
 
 # 6. ledger present, server is UTC
 curl -sS "${PUB[@]}" "$CH/?query=SELECT%20count()%20FROM%20sla.ledger"
@@ -530,7 +534,9 @@ the first five, or a `1`), the §7.1 rule is missing or wrong: fix it before goi
 Workers and the website take `clickhouse: {url, db, user, password}` in their JSON
 config, with `${ENV}` expansion so passwords never sit in the file. In this deployment
 the configs are `/opt/flashproxy/sla/worker.json` and `website.json`, and the passwords
-come from the root-only env files next to them (`worker.env`, `website.env`).
+come from the root-only env files next to them (`worker.env`, `website.env`). The worker and the
+website on the box use `http://127.0.0.1:HTTP_PORT`; remote vantage workers use the box's Nebula
+address. Never point a worker or the website at the tunnel hostname: Cloudflare blocks them (§7.1).
 
 To change the CH endpoint, hot-patch the config on the box, restart the unit, and then
 update the file in whichever config repo is canonical:
