@@ -66,9 +66,9 @@ type Config struct {
 	// short-key row is used when one exists, otherwise the alt-key row
 	// (slo.MergeAlts). The loader copies the thresholds into SLO.PackageDegradedMs.
 	Packages []slo.Package `json:"packages"`
-	// Availability (TEST): which probes decide a vantage-minute's success %. Absent =
-	// the published rule (scenario connect only). See slo.Availability.
-	Availability slo.Availability `json:"availability_mode"`
+	// DevExcludeTargets: probe targets the dev build's all-probes rule leaves out
+	// (slo availability.go). Only a dev build (-tags dev) accepts it.
+	DevExcludeTargets []string `json:"dev_exclude_targets"`
 }
 
 // altKey returns the alternate probe key for pkg, or "" when none applies (not
@@ -219,6 +219,7 @@ func parsePage(webDir, page string) *template.Template {
 // release version the footer shows (internal/version).
 var pageFuncs = template.FuncMap{
 	"version": version.Version,
+	"dev":     func() bool { return slo.DevBuild }, // red [DEV] in the header of a -tags dev build
 }
 
 // pageHead is what the shared header needs from a page. Every page data struct
@@ -316,9 +317,11 @@ func loadConfig(p string) Config {
 	if err := checkPackageAlts(c.Packages); err != nil {
 		log.Fatalf("config: %v", err)
 	}
-	slo.SetAvailability(c.Availability)
-	if c.Availability.AllProbes {
-		log.Printf("config: TEST availability mode: all through-proxy probes per vantage-minute (excluded targets %q); NOT the published SLA rule", c.Availability.ExcludeTargets)
+	if err := slo.SetDevExcludeTargets(c.DevExcludeTargets); err != nil {
+		log.Fatalf("config: %v", err)
+	}
+	if slo.DevBuild {
+		log.Printf("DEV BUILD: availability counts every through-proxy probe per vantage-minute (excluded targets %q); NOT the published SLA rule", c.DevExcludeTargets)
 	}
 	c.SLO.PackageDegradedMs = slo.PackageTargets(c.Packages)
 	if err := slo.CheckPackageDegradedMs(c.SLO.PackageDegradedMs); err != nil {
@@ -633,7 +636,7 @@ func (s *server) handleMeta(w http.ResponseWriter, r *http.Request) {
 		"revision":          version.Revision(), // git commit of the build, "" when unknown
 		"public_clickhouse": s.cfg.PublicClickHouse,
 		"slo":               pub,
-		"availability_mode": slo.CurrentAvailability(),
+		"dev_build":         slo.DevBuild,
 		// The SLA's Monthly Availability ((T − I) / T over every minute of the
 		// calendar month) and how /monthly shows it; the short windows use the
 		// minutes-with-data uptime instead.

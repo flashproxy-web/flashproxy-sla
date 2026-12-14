@@ -131,8 +131,12 @@ func TestPageChrome(t *testing.T) {
 			if stamp == "" || !strings.HasSuffix(text, stamp) {
 				t.Errorf("header text %q does not end with an `updated YYYY-MM-DD HH:MM UTC` time", text)
 			}
-			if got := strings.TrimSpace(strings.TrimSuffix(text, strings.TrimPrefix(stamp, "updated"))); got != p.header {
-				t.Errorf("header text = %q, want %q", got, p.header)
+			want := p.header
+			if slo.DevBuild { // -tags dev: red [DEV] after the site name
+				want = strings.Replace(want, "FlashProxy SLA", "FlashProxy SLA [DEV]", 1)
+			}
+			if got := strings.TrimSpace(strings.TrimSuffix(text, strings.TrimPrefix(stamp, "updated"))); got != want {
+				t.Errorf("header text = %q, want %q", got, want)
 			}
 			if p.name == "weekly" && stamp != "updated 2026-11-13 17:17 UTC" {
 				t.Errorf("weekly header time = %q, want the cache's FetchedAt", stamp)
