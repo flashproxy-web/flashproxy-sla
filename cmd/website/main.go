@@ -649,12 +649,11 @@ func (s *server) handleMeta(w http.ResponseWriter, r *http.Request) {
 	}
 	pub := s.cfg.SLO
 	pub.PackageDegradedMs = nil // published per package in "packages" below
-	writeJSON(w, map[string]any{
+	meta := map[string]any{
 		"version":           version.Version(),  // release version (VERSION; tag v<version>)
 		"revision":          version.Revision(), // git commit of the build, "" when unknown
 		"public_clickhouse": s.cfg.PublicClickHouse,
 		"slo":               pub,
-		"dev_build":         slo.DevBuild,
 		// The SLA's Monthly Availability ((T − I) / T over every minute of the
 		// calendar month) and how /monthly shows it; the short windows use the
 		// minutes-with-data uptime instead.
@@ -670,7 +669,11 @@ func (s *server) handleMeta(w http.ResponseWriter, r *http.Request) {
 			"checkpoint_sig":    "ed25519 over 'ckpt|stream|seq|entry_hash|ts'",
 			"note":              "Tamper-evidence: any altered/deleted/reordered row breaks the recomputed hashes vs the signed checkpoints. Run cmd/verify to check independently.",
 		},
-	})
+	}
+	if slo.DevBuild { // only a dev build says so; the published API is unchanged
+		meta["dev_build"] = true
+	}
+	writeJSON(w, meta)
 }
 
 // --- SEO / GEO: server-side rendered home + crawler files ---

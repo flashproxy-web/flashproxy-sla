@@ -90,6 +90,11 @@ func IncidentsSQL(db string, windowMin int, s SLO, alts []Package) string {
 	}
 
 	aWhere, aMs, aSucc, _ := availCols()
+	// the dev rule needs scenario and target in the subquery; the published one does not
+	aCols := ""
+	if DevBuild {
+		aCols = "scenario, target, "
+	}
 	return fmt.Sprintf(`
 WITH
   -- raw rows -> canonical package; is_alt = 1 for rows under an alt key
@@ -98,7 +103,7 @@ WITH
            %[7]s AS ms,
            %[8]s AS succ
     FROM (
-      SELECT package AS raw, %[3]s AS pkg, vantage, scenario, target, ttfb_ms, success,
+      SELECT package AS raw, %[3]s AS pkg, vantage, %[10]sttfb_ms, success,
              toUInt32(toUnixTimestamp(toStartOfMinute(ts))) AS t
       FROM %[1]s.probe_raw
       WHERE %[9]s
@@ -157,7 +162,7 @@ SELECT pkg AS package, state AS type,
        min(t) AS start, max(t) + 60 AS end, count() AS minutes
 FROM runs
 GROUP BY pkg, state, k
-ORDER BY package, start`, db, windowMin, mapping, downExpr, thrExpr, s.DegradedForMin, aMs, aSucc, aWhere)
+ORDER BY package, start`, db, windowMin, mapping, downExpr, thrExpr, s.DegradedForMin, aMs, aSucc, aWhere, aCols)
 }
 
 // FetchIncidentsAlts runs IncidentsSQL and returns the incidents, same as
