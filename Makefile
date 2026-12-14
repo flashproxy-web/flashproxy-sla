@@ -1,4 +1,4 @@
-.PHONY: build origin worker website website-dev verify keygen vet test test-race up demo clean
+.PHONY: build origin worker website website-dev deb-dev verify keygen vet test test-race up demo clean
 
 build: origin worker website verify keygen
 
@@ -14,6 +14,10 @@ website:
 # TEST build: all-probes availability rule + red [DEV] header (internal/slo devbuild_on.go)
 website-dev:
 	CGO_ENABLED=0 go build -trimpath -tags dev -o bin/website-dev ./cmd/website
+
+# flashproxy-sla-dev .deb: website-dev + web-dev/ beside the published package
+deb-dev:
+	deploy/build-deb-dev.sh
 
 verify:
 	CGO_ENABLED=0 go build -trimpath -o bin/verify ./cmd/verify

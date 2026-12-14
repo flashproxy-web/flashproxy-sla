@@ -166,7 +166,7 @@ type server struct {
 }
 
 func main() {
-	cfgPath := flag.String("config", "config/website.json", "config path")
+	cfgPath := flag.String("config", defaultConfigPath(), "config path")
 	showVersion := version.Flag()
 	flag.Parse()
 	version.Exit("website", *showVersion)
@@ -291,6 +291,24 @@ func (s *server) middleware(h http.Handler) http.Handler {
 	})
 }
 
+// A dev build (-tags dev) installs beside the published one: its binary is
+// website-dev, its pages web-dev/ and its config website-dev.json (package
+// flashproxy-sla-dev, deploy/build-deb-dev.sh), so its defaults never pick up
+// the published site's files.
+func defaultWebDir() string {
+	if slo.DevBuild {
+		return "web-dev"
+	}
+	return "web"
+}
+
+func defaultConfigPath() string {
+	if slo.DevBuild {
+		return "config/website-dev.json"
+	}
+	return "config/website.json"
+}
+
 func loadConfig(p string) Config {
 	b, err := os.ReadFile(p)
 	if err != nil {
@@ -309,7 +327,7 @@ func loadConfig(p string) Config {
 	}
 	c.SiteURL = strings.TrimRight(c.SiteURL, "/")
 	if c.WebDir == "" {
-		c.WebDir = "web"
+		c.WebDir = defaultWebDir()
 	}
 	if c.ClickHouse.URL == "" || c.ClickHouse.User == "" || c.ClickHouse.DB == "" {
 		log.Fatalf("config: clickhouse url/db/user must be set (check for unset ${ENV})")

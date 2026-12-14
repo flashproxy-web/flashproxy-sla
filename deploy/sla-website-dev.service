@@ -1,0 +1,35 @@
+# DEV status site (package flashproxy-sla-dev): runs beside sla-website, never
+# replaces it. Own binary, pages and config: website-dev, web-dev/, website-dev.json.
+# Not enabled by the package: `systemctl enable --now sla-website-dev`.
+[Unit]
+Description=FlashProxy SLA website (DEV build, all-probes availability)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+DynamicUser=yes
+InaccessiblePaths=-/net
+# Optional: only for ${VAR}s in website-dev.json (e.g. SLA_PUBLIC_PASSWORD).
+EnvironmentFile=-/opt/flashproxy/sla/website-dev.env
+WorkingDirectory=/opt/flashproxy/sla
+ExecStart=/opt/flashproxy/sla/website-dev -config=/opt/flashproxy/sla/website-dev.json
+Restart=always
+RestartSec=10
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target
