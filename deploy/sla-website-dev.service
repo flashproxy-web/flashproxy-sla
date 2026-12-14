@@ -9,7 +9,10 @@ Wants=network-online.target
 [Service]
 DynamicUser=yes
 InaccessiblePaths=-/net
-# Optional: only for ${VAR}s in website-dev.json (e.g. SLA_PUBLIC_PASSWORD).
+# LEDGER_PUBKEY only (public). Never website.env: it holds the published
+# site's secret login, and the dev site reads with the public one.
+EnvironmentFile=-/opt/flashproxy/sla/ledger-pub.env
+# Optional: any other ${VAR}s in website-dev.json.
 EnvironmentFile=-/opt/flashproxy/sla/website-dev.env
 WorkingDirectory=/opt/flashproxy/sla
 ExecStart=/opt/flashproxy/sla/website-dev -config=/opt/flashproxy/sla/website-dev.json
