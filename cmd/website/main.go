@@ -66,6 +66,9 @@ type Config struct {
 	// short-key row is used when one exists, otherwise the alt-key row
 	// (slo.MergeAlts). The loader copies the thresholds into SLO.PackageDegradedMs.
 	Packages []slo.Package `json:"packages"`
+	// Availability (TEST): which probes decide a vantage-minute's success %. Absent =
+	// the published rule (scenario connect only). See slo.Availability.
+	Availability slo.Availability `json:"availability_mode"`
 }
 
 // altKey returns the alternate probe key for pkg, or "" when none applies (not
@@ -312,6 +315,10 @@ func loadConfig(p string) Config {
 	}
 	if err := checkPackageAlts(c.Packages); err != nil {
 		log.Fatalf("config: %v", err)
+	}
+	slo.SetAvailability(c.Availability)
+	if c.Availability.AllProbes {
+		log.Printf("config: TEST availability mode: all through-proxy probes per vantage-minute (excluded targets %q); NOT the published SLA rule", c.Availability.ExcludeTargets)
 	}
 	c.SLO.PackageDegradedMs = slo.PackageTargets(c.Packages)
 	if err := slo.CheckPackageDegradedMs(c.SLO.PackageDegradedMs); err != nil {
@@ -626,6 +633,7 @@ func (s *server) handleMeta(w http.ResponseWriter, r *http.Request) {
 		"revision":          version.Revision(), // git commit of the build, "" when unknown
 		"public_clickhouse": s.cfg.PublicClickHouse,
 		"slo":               pub,
+		"availability_mode": slo.CurrentAvailability(),
 		// The SLA's Monthly Availability ((T − I) / T over every minute of the
 		// calendar month) and how /monthly shows it; the short windows use the
 		// minutes-with-data uptime instead.
