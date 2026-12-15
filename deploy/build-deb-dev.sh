@@ -41,14 +41,26 @@ if [[ -z $version ]]; then
 fi
 [[ $version =~ ^[0-9] ]] || version=0~$version
 arch=${arch:-$(dpkg --print-architecture)}
+# Debian arch name (package metadata) -> Go's GOARCH/GOARM.
+goarm=
+case $arch in
+  amd64|arm64|riscv64|s390x) goarch=$arch ;;
+  i386)     goarch=386 ;;
+  armhf)    goarch=arm; goarm=7 ;;   # Debian armhf baseline: ARMv7 + VFPv3-D16, hard float
+  armel)    goarch=arm; goarm=5 ;;
+  ppc64el)  goarch=ppc64le ;;
+  mips64el) goarch=mips64le ;;
+  *) echo "unsupported architecture: $arch" >&2; exit 2 ;;
+esac
+if [[ -n $goarm ]]; then export GOARM=$goarm; fi
 
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 root=$stage/root
 install -d -m 0755 "$root$PREFIX/web-dev" "$root/lib/systemd/system" "$root/DEBIAN"
 
-echo "build website-dev ($arch, -tags dev)"
-CGO_ENABLED=0 GOOS=linux GOARCH=$arch \
+echo "build website-dev ($arch -> GOARCH=$goarch${goarm:+ GOARM=$goarm}, -tags dev)"
+CGO_ENABLED=0 GOOS=linux GOARCH=$goarch \
   go build -trimpath -tags dev -ldflags "-s -w" -o "$root$PREFIX/website-dev" ./cmd/website
 
 cp -a web/. "$root$PREFIX/web-dev/"

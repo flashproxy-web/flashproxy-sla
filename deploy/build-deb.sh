@@ -4,7 +4,7 @@
 #   deploy/build-deb.sh [-v VERSION] [-a ARCH] [-o OUTDIR]
 #
 # VERSION defaults to `git describe` (v prefix dropped), ARCH to the host's dpkg arch
-# (amd64|arm64; the build cross-compiles, so -a arm64 works from amd64). OUTDIR defaults to ./out.
+# (Debian names, mapped to GOARCH; the build cross-compiles, so -a arm64 works from amd64). OUTDIR defaults to ./out.
 set -euo pipefail
 
 PKG=flashproxy-sla
@@ -35,6 +35,18 @@ fi
 # Debian versions must start with a digit.
 [[ $version =~ ^[0-9] ]] || version=0~$version
 arch=${arch:-$(dpkg --print-architecture)}
+# Debian arch name (package metadata) -> Go's GOARCH/GOARM.
+goarm=
+case $arch in
+  amd64|arm64|riscv64|s390x) goarch=$arch ;;
+  i386)     goarch=386 ;;
+  armhf)    goarch=arm; goarm=7 ;;   # Debian armhf baseline: ARMv7 + VFPv3-D16, hard float
+  armel)    goarch=arm; goarm=5 ;;
+  ppc64el)  goarch=ppc64le ;;
+  mips64el) goarch=mips64le ;;
+  *) echo "unsupported architecture: $arch" >&2; exit 2 ;;
+esac
+if [[ -n $goarm ]]; then export GOARM=$goarm; fi
 
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
@@ -42,8 +54,8 @@ root=$stage/root
 install -d -m 0755 "$root$PREFIX/web" "$root/DEBIAN"
 
 for b in "${BINS[@]}"; do
-  echo "build $b ($arch)"
-  CGO_ENABLED=0 GOOS=linux GOARCH=$arch \
+  echo "build $b ($arch -> GOARCH=$goarch${goarm:+ GOARM=$goarm})"
+  CGO_ENABLED=0 GOOS=linux GOARCH=$goarch \
     go build -trimpath -ldflags "-s -w" -o "$root$PREFIX/$b" "./cmd/$b"
 done
 
