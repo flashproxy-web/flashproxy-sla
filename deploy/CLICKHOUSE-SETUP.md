@@ -27,7 +27,7 @@ there is no open inbound firewall port and the origin IP stays hidden.
 worker + website on the box ─────────────────────────────────────┐
 remote vantage workers ──▶ Nebula (encrypted, 192.168.100.0/24) ─┼──▶ 127.0.0.1:HTTP_PORT
 public / auditors, staff-dash statements                          │     (ClickHouse)
-   ──▶ https://ch.flashproxy.com ──▶ Cloudflare WAF ──▶ cloudflared ┘
+   ──▶ https://ch.flash.io ──▶ Cloudflare WAF ──▶ cloudflared ┘
 ```
 
 Workers and the website never use the tunnel; only the public reader and the statements
@@ -424,7 +424,7 @@ Create this **first**, before 7.2: the rule matches on `http.host`, so it works 
 exists, and the admin is never exposed. One WAF custom rule on the zone, action **Block**:
 
 ```
-(http.host eq "ch.flashproxy.com")
+(http.host eq "ch.flash.io")
 and not (http.request.uri.path eq "/ping" and http.request.method in {"GET" "HEAD"})
 and (
   len(http.request.headers["x-clickhouse-user"]) eq 0
@@ -463,7 +463,7 @@ Only once the 7.1 rule exists:
 # install cloudflared per Cloudflare's docs, then:
 cloudflared tunnel login
 cloudflared tunnel create flashproxy-ch          # note the tunnel UUID
-cloudflared tunnel route dns flashproxy-ch ch.flashproxy.com
+cloudflared tunnel route dns flashproxy-ch ch.flash.io
 ```
 
 `/etc/cloudflared/config.yml` — **hostname-scoped**, with a catch-all that refuses
@@ -475,7 +475,7 @@ tunnel: <TUNNEL_UUID>
 credentials-file: /root/.cloudflared/<TUNNEL_UUID>.json
 
 ingress:
-  - hostname: ch.flashproxy.com
+  - hostname: ch.flash.io
     service: http://127.0.0.1:__HTTP_PORT__
   - service: http_status:404
 ```
@@ -541,7 +541,7 @@ Run from **another machine**. Every item is security-relevant; a failure here me
 stop and fix, not proceed.
 
 ```bash
-CH=https://ch.flashproxy.com
+CH=https://ch.flash.io
 PUB=(-H 'X-ClickHouse-User: flashproxy-status-public' -H 'X-ClickHouse-Key: flashproxy-public-ro')
 
 # 1. reachable

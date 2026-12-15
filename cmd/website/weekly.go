@@ -39,7 +39,7 @@ const (
 )
 
 const weeklyJSONLD = `[
-{"@context":"https://schema.org","@type":"WebPage","name":"FlashProxy SLA - Last 7 Days","url":"https://status.flashproxy.com/weekly","description":"Availability of every FlashProxy product over the last 7 days in 2-hour blocks, with each product's monthly availability and the downtime and degradation events of the week."}
+{"@context":"https://schema.org","@type":"WebPage","name":"FlashProxy SLA - Last 7 Days","url":"{site_url}/weekly","description":"Availability of every FlashProxy product over the last 7 days in 2-hour blocks, with each product's monthly availability and the downtime and degradation events of the week."}
 ]`
 
 // blockEvent is one incident's share of a block.
@@ -488,7 +488,7 @@ func (s *server) handleWeekly(w http.ResponseWriter, r *http.Request) {
 		pageHead: pageHead{Active: "weekly", UpdatedAt: headTime(d.FetchedAt)},
 		AsOf:     d.FetchedAt.UTC().Format(weeklyTimeFmt),
 		Stale:    s.weekly.clock().Sub(d.FetchedAt) > weeklyStaleAfter,
-		JSONLD:   template.JS(weeklyJSONLD),
+		JSONLD:   s.cfg.ld(weeklyJSONLD),
 
 		DegradedForMin: degradedForMin(s.cfg),
 	}

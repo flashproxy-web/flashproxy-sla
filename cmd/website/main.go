@@ -17,6 +17,8 @@ import (
 	"html/template"
 	"log"
 	"net/http"
+	"net/mail"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -49,9 +51,13 @@ type publicCH struct {
 }
 
 type Config struct {
-	Listen           string   `json:"listen"`
-	WebDir           string   `json:"web_dir"`
-	SiteURL          string   `json:"site_url"` // canonical URL for SEO (no trailing slash)
+	Listen  string `json:"listen"`
+	WebDir  string `json:"web_dir"`
+	SiteURL string `json:"site_url"` // public base URL of this site, required (canonical links, sitemap, JSON-LD); no trailing slash
+	// The operator's own links, required: no hostname is built in (checkSiteConfig).
+	OperatorURL      string   `json:"operator_url"`  // the operator's main website (JSON-LD Organization)
+	TermsURL         string   `json:"terms_url"`     // Terms of Service the SLA is part of (/sla)
+	ContactEmail     string   `json:"contact_email"` // address for SLA disputes (/sla)
 	TLSCertFile      string   `json:"tls_cert_file"`
 	TLSKeyFile       string   `json:"tls_key_file"`
 	ClickHouse       chConn   `json:"clickhouse"`
@@ -69,6 +75,84 @@ type Config struct {
 	// DevExcludeTargets: probe targets the dev build's all-probes rule leaves out
 	// (slo availability.go). Only a dev build (-tags dev) accepts it.
 	DevExcludeTargets []string `json:"dev_exclude_targets"`
+}
+
+// checkSiteConfig validates the site's public links and normalises them (no
+// trailing slash). Every one is required: the binary names no real hostname of its
+// own, so a deployment never publishes someone else's links by default.
+func checkSiteConfig(c *Config) error {
+	c.SiteURL = strings.TrimRight(c.SiteURL, "/")
+	c.PublicClickHouse.URL = strings.TrimRight(c.PublicClickHouse.URL, "/")
+	if err := checkBaseURL("site_url", c.SiteURL); err != nil {
+		return err
+	}
+	if err := checkBaseURL("public_clickhouse.url", c.PublicClickHouse.URL); err != nil {
+		return err
+	}
+	if c.PublicClickHouse.User == "" || c.PublicClickHouse.DB == "" {
+		return fmt.Errorf("public_clickhouse db/user must be set")
+	}
+	for _, f := range []struct{ name, v string }{{"operator_url", c.OperatorURL}, {"terms_url", c.TermsURL}} {
+		if err := checkAbsURL(f.name, f.v); err != nil {
+			return err
+		}
+	}
+	if c.ContactEmail == "" {
+		return fmt.Errorf("contact_email must be set")
+	}
+	if a, err := mail.ParseAddress(c.ContactEmail); err != nil || a.Address != c.ContactEmail || a.Name != "" {
+		return fmt.Errorf("contact_email %q is not a plain address (user@host)", c.ContactEmail)
+	}
+	return nil
+}
+
+// checkAbsURL requires an absolute http(s) URL with a hostname ("https://:8080"
+// parses with Host ":8080" but no hostname, so Host alone is not enough).
+func checkAbsURL(name, v string) error {
+	if v == "" {
+		return fmt.Errorf("%s must be set", name)
+	}
+	u, err := url.Parse(v)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil {
+		return fmt.Errorf("%s %q is not an absolute http(s) URL", name, v)
+	}
+	return nil
+}
+
+// checkBaseURL is checkAbsURL for a base URL that paths are appended to: scheme
+// and host only (no path, query or fragment).
+func checkBaseURL(name, v string) error {
+	if err := checkAbsURL(name, v); err != nil {
+		return err
+	}
+	u, _ := url.Parse(v)
+	if u.Path != "" || u.RawQuery != "" || u.Fragment != "" || strings.HasSuffix(v, "?") || strings.HasSuffix(v, "#") {
+		return fmt.Errorf("%s %q must be scheme and host only (no path, query or fragment)", name, v)
+	}
+	return nil
+}
+
+// SiteHost is the host part of site_url, for text that names the site.
+func (c Config) SiteHost() string {
+	if u, err := url.Parse(c.SiteURL); err == nil {
+		return u.Host
+	}
+	return ""
+}
+
+// ld fills a JSON-LD template: {site_url}, {site_host} and {operator_url} become
+// the configured values, JSON-escaped (json.Marshal also escapes <, > and &, so the
+// result is safe inside a <script> element).
+func (c Config) ld(tmpl string) template.JS {
+	esc := func(v string) string {
+		b, _ := json.Marshal(v)
+		return string(b[1 : len(b)-1])
+	}
+	return template.JS(strings.NewReplacer(
+		"{site_url}", esc(c.SiteURL),
+		"{site_host}", esc(c.SiteHost()),
+		"{operator_url}", esc(c.OperatorURL),
+	).Replace(tmpl))
 }
 
 // altKey returns the alternate probe key for pkg, or "" when none applies (not
@@ -322,10 +406,9 @@ func loadConfig(p string) Config {
 	if c.Listen == "" {
 		c.Listen = ":8080"
 	}
-	if c.SiteURL == "" {
-		c.SiteURL = "https://status.flashproxy.com"
+	if err := checkSiteConfig(&c); err != nil {
+		log.Fatalf("config: %v (check for unset ${ENV})", err)
 	}
-	c.SiteURL = strings.TrimRight(c.SiteURL, "/")
 	if c.WebDir == "" {
 		c.WebDir = defaultWebDir()
 	}
@@ -740,10 +823,10 @@ func vantageList(prs []slo.PackageRollup) (int, string) {
 }
 
 const jsonLD = `[
-{"@context":"https://schema.org","@type":"Organization","name":"FlashProxy","url":"https://flashproxy.com","description":"High-performance HTTP and SOCKS5 proxies with Shared ISP, Datacenter, IPv6 Datacenter, and IPv6 Residential IP options."},
-{"@context":"https://schema.org","@type":"WebSite","name":"FlashProxy SLA","url":"https://status.flashproxy.com"},
+{"@context":"https://schema.org","@type":"Organization","name":"FlashProxy","url":"{operator_url}","description":"High-performance HTTP and SOCKS5 proxies with Shared ISP, Datacenter, IPv6 Datacenter, and IPv6 Residential IP options."},
+{"@context":"https://schema.org","@type":"WebSite","name":"FlashProxy SLA","url":"{site_url}"},
 {"@context":"https://schema.org","@type":"FAQPage","mainEntity":[
-{"@type":"Question","name":"Is FlashProxy operational right now?","acceptedAnswer":{"@type":"Answer","text":"FlashProxy's live operational status, uptime, and latency are published on status.flashproxy.com and updated continuously from US and EU vantage points."}},
+{"@type":"Question","name":"Is FlashProxy operational right now?","acceptedAnswer":{"@type":"Answer","text":"FlashProxy's live operational status, uptime, and latency are published on {site_host} and updated continuously from US and EU vantage points."}},
 {"@type":"Question","name":"What proxy products does FlashProxy offer?","acceptedAnswer":{"@type":"Answer","text":"FlashProxy offers Shared ISP proxies (USA and EU), Datacenter proxies, IPv6 Datacenter proxies, and IPv6 Residential proxies, over HTTP and SOCKS5."}},
 {"@type":"Question","name":"How is FlashProxy uptime and latency measured?","acceptedAnswer":{"@type":"Answer","text":"Synthetic probes run continuously from multiple regions, measuring round-trip response time through the proxy, gateway network round-trip, throughput, success rate, and a direct no-proxy baseline for each product. The methodology is open source and the measurements are integrity-protected by a signed, hash-chained ledger."}}
 ]}
@@ -755,12 +838,12 @@ var statusLabel = map[string]string{
 }
 
 const slaJSONLD = `[
-{"@context":"https://schema.org","@type":"Organization","name":"FlashProxy","url":"https://flashproxy.com"},
-{"@context":"https://schema.org","@type":"WebPage","name":"FlashProxy Service Level Agreement","url":"https://status.flashproxy.com/sla","description":"FlashProxy's 100% uptime guarantee with automatic, proportional compensation, independently verifiable via open-source monitoring and a public, integrity-protected metrics database."},
+{"@context":"https://schema.org","@type":"Organization","name":"FlashProxy","url":"{operator_url}"},
+{"@context":"https://schema.org","@type":"WebPage","name":"FlashProxy Service Level Agreement","url":"{site_url}/sla","description":"FlashProxy's 100% uptime guarantee with automatic, proportional compensation, independently verifiable via open-source monitoring and a public, integrity-protected metrics database."},
 {"@context":"https://schema.org","@type":"FAQPage","mainEntity":[
 {"@type":"Question","name":"Does FlashProxy offer an uptime SLA?","acceptedAnswer":{"@type":"Answer","text":"Yes. FlashProxy guarantees 100% availability on Datacenter, IPv6 Datacenter, Shared ISP USA, IPv6 Residential, Shared ISP EU, Residential, and Mobile, with automatic, proportional compensation for any qualifying downtime or degradation."}},
 {"@type":"Question","name":"How does FlashProxy compensate for downtime?","acceptedAnswer":{"@type":"Answer","text":"Per-GB plans receive automatic account credits scaled to monthly availability. Time-based Unlimited plans receive an automatic SLA credit based on total plan cost. Degradation (best-vantage average round-trip response time above the product's Degraded threshold for 5 consecutive minutes: 50 ms for most products, 1000 ms for Residential, 2000 ms for Mobile) counts at half weight."}},
-{"@type":"Question","name":"Is FlashProxy's SLA independently verifiable?","acceptedAnswer":{"@type":"Answer","text":"Yes. The monitoring system is fully open source, and the ClickHouse metrics database that powers status.flashproxy.com is publicly readable and integrity-protected by a signed, hash-chained ledger, so anyone can reproduce every availability figure and confirm the data has not been tampered with."}}
+{"@type":"Question","name":"Is FlashProxy's SLA independently verifiable?","acceptedAnswer":{"@type":"Answer","text":"Yes. The monitoring system is fully open source, and the ClickHouse metrics database that powers {site_host} is publicly readable and integrity-protected by a signed, hash-chained ledger, so anyone can reproduce every availability figure and confirm the data has not been tampered with."}}
 ]}
 ]`
 
@@ -771,7 +854,7 @@ const slaJSONLD = `[
 func (s *server) buildIndex(r *http.Request) (idxData, error) {
 	// One clock reading for the header and the body: the time this snapshot was taken.
 	now := headTime(time.Now())
-	d := idxData{pageHead: pageHead{UpdatedAt: now}, SiteURL: s.cfg.SiteURL, OverallStatus: "no_data", OverallLabel: "Awaiting Data", Updated: "Updated " + now, JSONLD: template.JS(jsonLD)}
+	d := idxData{pageHead: pageHead{UpdatedAt: now}, SiteURL: s.cfg.SiteURL, OverallStatus: "no_data", OverallLabel: "Awaiting Data", Updated: "Updated " + now, JSONLD: s.cfg.ld(jsonLD)}
 	prs, err := slo.RollupPackagesShown(r.Context(), s.ch, s.cfg.ClickHouse.DB, 15, s.cfg.SLO, s.cfg.Packages)
 	if err != nil {
 		return d, err
@@ -916,15 +999,26 @@ func (s *server) handleRoot(w http.ResponseWriter, r *http.Request) {
 	renderHTML(w, s.tmpl, d, "public, max-age=30", "index")
 }
 
+// slaData is the /sla page: the index snapshot plus the configured links the
+// agreement names.
+type slaData struct {
+	idxData
+	SiteHost     string
+	TermsURL     string
+	ContactEmail string
+	PublicCH     publicCH
+}
+
 func (s *server) handleSLA(w http.ResponseWriter, r *http.Request) {
 	d, err := s.buildIndex(r)
 	if err != nil {
 		s.fail(w, "buildIndex (sla)", err)
 		return
 	}
-	d.JSONLD = template.JS(slaJSONLD)
+	d.JSONLD = s.cfg.ld(slaJSONLD)
 	d.Crumb = "Service Level Agreement"
-	renderHTML(w, s.slaTmpl, d, "public, max-age=300", "sla")
+	v := slaData{idxData: d, SiteHost: s.cfg.SiteHost(), TermsURL: s.cfg.TermsURL, ContactEmail: s.cfg.ContactEmail, PublicCH: s.cfg.PublicClickHouse}
+	renderHTML(w, s.slaTmpl, v, "public, max-age=300", "sla")
 }
 
 // --- Past incidents (human-facing downtime/degradation history) ---
@@ -972,7 +1066,7 @@ type pkgChip struct {
 }
 
 const incidentsJSONLD = `[
-{"@context":"https://schema.org","@type":"WebPage","name":"FlashProxy SLA — Past Incidents","url":"https://status.flashproxy.com/incidents","description":"History of FlashProxy proxy downtime and degradation incidents, detected automatically by an open-source prober and committed to a public, signed, hash-chained integrity ledger."}
+{"@context":"https://schema.org","@type":"WebPage","name":"FlashProxy SLA — Past Incidents","url":"{site_url}/incidents","description":"History of FlashProxy proxy downtime and degradation incidents, detected automatically by an open-source prober and committed to a public, signed, hash-chained integrity ledger."}
 ]`
 
 func humanDur(sec int64) string {
@@ -1032,7 +1126,7 @@ func (s *server) buildIncidents(r *http.Request) (incidentsData, error) {
 		SiteURL:        s.cfg.SiteURL,
 		WindowDays:     incidentsWindowMin / (24 * 60),
 		DegradedForMin: degradedForMin(s.cfg),
-		JSONLD:         template.JS(incidentsJSONLD),
+		JSONLD:         s.cfg.ld(incidentsJSONLD),
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), incidentsQueryTimeout)
 	incs, err := slo.FetchIncidentsAlts(ctx, s.ch, s.cfg.ClickHouse.DB, incidentsWindowMin, s.cfg.SLO, s.cfg.Packages)

@@ -1,6 +1,10 @@
 {
   "listen": "0.0.0.0:8080",
   "web_dir": "/app/web",
+  "site_url": "http://localhost:8080",
+  "operator_url": "https://www.example.com",
+  "terms_url": "https://www.example.com/terms",
+  "contact_email": "contact@example.com",
   "ledger_pubkey": "${LEDGER_PUBKEY}",
   "clickhouse": { "url": "http://clickhouse:8123", "db": "sla", "user": "sla", "password": "sla" },
   "public_clickhouse": { "url": "http://localhost:8123", "db": "sla", "user": "flashproxy-status-public", "password": "flashproxy-public-ro", "note": "Demo only — local ClickHouse." },
