@@ -34,15 +34,22 @@ func SetDevExcludeTargets(targets []string) error {
 // DevExcludeTargets returns the dev build's excluded targets (nil in a normal build).
 func DevExcludeTargets() []string { return devExcludeTargets }
 
-// availCols returns the WHERE condition on probe_raw and the three per-minute column
-// expressions (response ms, success %, samples) for the current mode. The column names
-// used are scenario, target, ttfb_ms, success.
-func availCols() (where, ms, succ, samples string) {
+// availCols returns the WHERE condition on probe_raw, the three per-minute column
+// expressions (response ms, success %, samples) and a HAVING clause for the current
+// mode. having is "" in a normal build, else it starts with a space: append it right
+// after the per-minute GROUP BY. The column names used are scenario, target, ttfb_ms,
+// success.
+//
+// Dev build: a minute with no `connect` row is dropped (no data for that vantage), as
+// the published build has no row for it either. Its response time cannot be measured,
+// and reading it as 0 ms would win the best-vantage choice and reset a Degraded run.
+func availCols() (where, ms, succ, samples, having string) {
 	if !DevBuild {
 		return "scenario = 'connect'",
 			"round(avg(ttfb_ms), 1)",
 			"round(100 * sum(success) / count(), 2)",
-			"toUInt32(count())"
+			"toUInt32(count())",
+			""
 	}
 	c := "(scenario NOT IN ('connect', 'net_rtt') AND NOT endsWith(scenario, '_direct')"
 	if len(devExcludeTargets) > 0 {
@@ -54,9 +61,10 @@ func availCols() (where, ms, succ, samples string) {
 	}
 	c += ")"
 	where = "(scenario = 'connect' OR " + c + ")"
-	ms = "round(ifNotFinite(avgIf(ttfb_ms, scenario = 'connect'), 0), 1)"
+	ms = "round(avgIf(ttfb_ms, scenario = 'connect'), 1)" // having guarantees a connect row
 	// A minute with no counted probe (only `connect` rows) falls back to connect success.
 	succ = fmt.Sprintf("round(if(countIf(%[1]s) = 0, 100 * sum(success) / count(), 100 * countIf(%[1]s AND success = 1) / countIf(%[1]s)), 2)", c)
 	samples = fmt.Sprintf("toUInt32(if(countIf(%[1]s) = 0, count(), countIf(%[1]s)))", c)
+	having = " HAVING countIf(scenario = 'connect') > 0"
 	return
 }

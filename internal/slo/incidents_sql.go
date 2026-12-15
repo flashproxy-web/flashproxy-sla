@@ -89,7 +89,7 @@ func IncidentsSQL(db string, windowMin int, s SLO, alts []Package) string {
 		downExpr = "multiIf(" + strings.Join(dn, ", ") + ", " + downExpr + ")"
 	}
 
-	aWhere, aMs, aSucc, _ := availCols()
+	aWhere, aMs, aSucc, _, aHaving := availCols()
 	// the dev rule needs scenario and target in the subquery; the published one does not
 	aCols := ""
 	if DevBuild {
@@ -112,7 +112,7 @@ WITH
     -- the Grid: windowMin minutes ending at the start of the current minute
     WHERE t >= toUnixTimestamp(toStartOfMinute(now())) - 60 * %[2]d + 60
       AND t <= toUnixTimestamp(toStartOfMinute(now()))
-    GROUP BY pkg, vantage, t, is_alt
+    GROUP BY pkg, vantage, t, is_alt%[11]s
   ),
   -- one row per (package, vantage, minute); the short key wins over an alt row
   per_vantage AS (
@@ -162,7 +162,7 @@ SELECT pkg AS package, state AS type,
        min(t) AS start, max(t) + 60 AS end, count() AS minutes
 FROM runs
 GROUP BY pkg, state, k
-ORDER BY package, start`, db, windowMin, mapping, downExpr, thrExpr, s.DegradedForMin, aMs, aSucc, aWhere, aCols)
+ORDER BY package, start`, db, windowMin, mapping, downExpr, thrExpr, s.DegradedForMin, aMs, aSucc, aWhere, aCols, aHaving)
 }
 
 // FetchIncidentsAlts runs IncidentsSQL and returns the incidents, same as

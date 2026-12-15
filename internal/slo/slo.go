@@ -318,7 +318,7 @@ type Minute struct {
 // and success%% for the connect scenario over the window — the single source the
 // uptime bars, and alerts all derive from.
 func MinutesSQL(db string, windowMin int) string {
-	where, ms, succ, samples := availCols()
+	where, ms, succ, samples, having := availCols()
 	return fmt.Sprintf(`SELECT package, vantage,
   toUInt32(toUnixTimestamp(toStartOfMinute(ts))) AS t,
   %[3]s AS response_ms_avg,
@@ -326,7 +326,7 @@ func MinutesSQL(db string, windowMin int) string {
   %[5]s AS samples
 FROM %[1]s.probe_raw
 WHERE %[6]s AND ts > now() - INTERVAL %[2]d MINUTE
-GROUP BY package, vantage, t ORDER BY package, vantage, t`, db, windowMin, ms, succ, samples, where)
+GROUP BY package, vantage, t%[7]s ORDER BY package, vantage, t`, db, windowMin, ms, succ, samples, where, having)
 }
 
 // Evaluator classifies a CONTIGUOUS, time-ordered sequence of minutes for one
