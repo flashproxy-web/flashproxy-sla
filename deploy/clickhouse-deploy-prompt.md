@@ -89,12 +89,12 @@ the wrong PID (the proxy) was killed while chasing the port conflict. Do NOT rep
 6. First add the WAF custom rule from `deploy/CLICKHOUSE-SETUP.md` §7.1 (Block unless
    `X-ClickHouse-User` is one of the users that use the tunnel; it matches on the hostname, so it
    works before the hostname exists). Only then install `cloudflared` and expose ONLY the HTTP port
-   publicly as `ch.flashproxy.com`:
+   publicly as `ch.flash.io`:
    ```
    cloudflared tunnel login
    cloudflared tunnel create flashproxy-ch
-   # ingress: ch.flashproxy.com -> http://127.0.0.1:HTTP_PORT  (config.yml)
-   cloudflared tunnel route dns flashproxy-ch ch.flashproxy.com
+   # ingress: ch.flash.io -> http://127.0.0.1:HTTP_PORT  (config.yml)
+   cloudflared tunnel route dns flashproxy-ch ch.flash.io
    ```
    Run cloudflared as a service. (This is the only public way in — workers come over Nebula,
    never the tunnel — no inbound firewall ports, TLS handled by Cloudflare, origin IP hidden.)
@@ -107,7 +107,7 @@ the wrong PID (the proxy) was killed while chasing the port conflict. Do NOT rep
    (never DNAT to 127.0.0.1 on a public interface). Remote workers use
    `http://<box-nebula-ip>:HTTP_PORT`; a worker `SELECT 1` from a vantage must return `1`.
 7. End-to-end verification (from any machine):
-   - `curl https://ch.flashproxy.com/ -H 'X-ClickHouse-User: flashproxy-status-public' -H 'X-ClickHouse-Key: <public-pw>' -d 'SELECT 1'` → `1`
+   - `curl https://ch.flash.io/ -H 'X-ClickHouse-User: flashproxy-status-public' -H 'X-ClickHouse-Key: <public-pw>' -d 'SELECT 1'` → `1`
    - public user INSERT must FAIL; worker user INSERT through the tunnel must FAIL too
      (Cloudflare 403; workers write over Nebula, step 6b, never the tunnel); admin must be
      unreachable via the tunnel: with a FAKE password, `X-ClickHouse-User: sla_admin`, `?user=sla_admin`
@@ -130,7 +130,7 @@ used to live here drifted out of date):
   read `system.*`.
 
 ## Report back
-- `ch.flashproxy.com` reachable over HTTPS: yes/no
+- `ch.flash.io` reachable over HTTPS: yes/no
 - `HTTP_PORT`, `NATIVE_PORT`, and confirmation they're in `ip_local_reserved_ports`
 - The three users + passwords: **worker** (write, PRIVATE), **website** (read, PRIVATE),
   **public** (read, PUBLISHABLE on the status page)

@@ -69,7 +69,7 @@ cat >"$root/DEBIAN/control" <<EOF
 Package: $PKG
 Version: $version
 Architecture: $arch
-Maintainer: FlashProxy <elad@flashproxy.io>
+Maintainer: FLASH EDGE INFORMATION TECHNOLOGY L.L.C <admin@flash.io>
 Installed-Size: $size_kb
 Section: net
 Priority: optional

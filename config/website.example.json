@@ -1,7 +1,10 @@
 {
   "listen": "0.0.0.0:8080",
   "web_dir": "web",
-  "site_url": "https://status.flashproxy.com",
+  "site_url": "https://status.example.com",
+  "operator_url": "https://www.example.com",
+  "terms_url": "https://www.example.com/terms",
+  "contact_email": "contact@example.com",
   "tls_cert_file": "",
   "tls_key_file": "",
   "ledger_pubkey": "${LEDGER_PUBKEY}",

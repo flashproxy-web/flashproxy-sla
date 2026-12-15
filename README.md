@@ -6,8 +6,8 @@ through the proxy and directly (no-proxy baseline)**, and measures latency,
 throughput, and availability — so degradation is caught before customers complain,
 and the proxy's overhead over the raw network is explicit.
 
-**Live:** <https://status.flashproxy.com> · **SLA:** <https://status.flashproxy.com/sla>
-· built by **[FlashProxy](https://flashproxy.com)**.
+**Live:** <https://status.flash.io> · **SLA:** <https://status.flash.io/sla>
+· built by **[FlashProxy](https://flash.io)**.
 
 It is a **closed, fully reproducible system**: every number on the public page was
 recorded by this app itself, into its *own* ClickHouse. Nothing is read from any
@@ -32,10 +32,10 @@ writing to one ClickHouse, with read-only websites on top.
 
 | | |
 |---|---|
-| **Status page** | <https://status.flashproxy.com> |
-| **SLA** | <https://status.flashproxy.com/sla> — 100% uptime guarantee, automatically compensated, independently verifiable |
-| **Public metrics DB** (read-only) | `https://ch.flashproxy.com` · user `flashproxy-status-public` · password `flashproxy-public-ro` · database `sla`. **Not published yet** (checked 2026-11-02: `ch.flashproxy.com` returned HTTP 530, `status.flashproxy.com` returned HTTP 404; the tunnel ingress for both is commented out) |
-| **Company** | <https://flashproxy.com> |
+| **Status page** | <https://status.flash.io> |
+| **SLA** | <https://status.flash.io/sla> — 100% uptime guarantee, automatically compensated, independently verifiable |
+| **Public metrics DB** (read-only) | `https://ch.flash.io` · user `flashproxy-status-public` · password `flashproxy-public-ro` · database `sla`. Also published at `/api/meta` on the status page. |
+| **Company** | **FLASH EDGE INFORMATION TECHNOLOGY L.L.C** · [FlashProxy](https://flash.io) · `admin@flash.io` |
 
 The production deployment runs on the ClickHouse box itself, from `/opt/flashproxy/sla`,
 under systemd: `sla-worker` (the monitor worker), `sla-website` (the status page, on
@@ -43,7 +43,7 @@ under systemd: `sla-worker` (the monitor worker), `sla-website` (the status page
 (port 980). Live configs are `worker.json` and `website.json` in that directory; secrets
 live in root-only env files next to them and are never committed. The earlier AWS fleet
 (Ashburn, Frankfurt, Dallas) and its Terraform were removed on 2026-11-02. The ClickHouse
-host is exposed only through a Cloudflare tunnel (`ch.flashproxy.com`).
+host is exposed only through a Cloudflare tunnel (`ch.flash.io`).
 
 ## What it measures
 
@@ -118,9 +118,9 @@ reorder of a measurement breaks the recomputed hashes against the signed checkpo
 Verify it yourself against the public database — nothing but the published key needed:
 
 ```bash
-go run ./cmd/verify -ch https://ch.flashproxy.com \
+go run ./cmd/verify -ch https://ch.flash.io \
   -user flashproxy-status-public -pass flashproxy-public-ro \
-  -pubkey "$(curl -s https://status.flashproxy.com/api/meta | jq -r .integrity.pubkey)"
+  -pubkey "$(curl -s https://status.flash.io/api/meta | jq -r .integrity.pubkey)"
 ```
 
 It walks every per-vantage chain, recomputes each batch hash from the raw rows, and
@@ -188,8 +188,11 @@ ISP_PROXY_URL='http://USER:PASS@HOST:30' docker compose --profile demo up --buil
 JSON with `${ENV}` expansion so secrets never live in the file.
 
 - `config/website.example.json` — listen addr, ClickHouse (reader) creds, the public
-  key to publish, optional TLS, `site_url`, SLO thresholds (`slo` block), and the top-level
-  `packages` list (see below).
+  key to publish, optional TLS, SLO thresholds (`slo` block), the top-level
+  `packages` list (see below), and the public links, all required (the binary names no
+  hostname of its own): `site_url` (this site's base URL), `public_clickhouse.url` (the
+  public database shown on `/sla` and in `/api/meta`), `operator_url`, `terms_url` and
+  `contact_email` (the operator's site, Terms of Service and SLA dispute address).
 - `config/worker.example.json` — vantage id, ClickHouse (writer) creds, the
   origin(s) for payload scenarios, scrape hosts, scenario intervals, and the list of
   probe `targets` → `proxy_url` (e.g. `${ISP_PROXY_URL}`), target, and IP version, plus the `slo` block
@@ -221,7 +224,7 @@ allowed); a worker config with a `packages` key refuses to start:
   does not start.
 - **`deploy/clickhouse-deploy-prompt.md`** — runbook to bring up a self-hosted
   ClickHouse on a bare-metal host: loopback bind + kernel-reserved ports, the three
-  roles, exposed only via a Cloudflare tunnel (`ch.flashproxy.com`).
+  roles, exposed only via a Cloudflare tunnel (`ch.flash.io`).
 
 ## Versioning and releases
 
@@ -244,12 +247,12 @@ To release:
 This project is the measurement instrument behind FlashProxy's SLA. Because **the code
 is open source** and **the metrics database is publicly readable**, every availability
 figure — and every automatic SLA credit — can be independently reproduced and
-challenged. See the full SLA at <https://status.flashproxy.com/sla>.
+challenged. See the full SLA at <https://status.flash.io/sla>.
 
 ## Author
 
-Built and maintained by **Alon Levi**, Co-Founder of **[FlashProxy](https://flashproxy.com)**
-— `alon@flashproxy.io`.
+Built and maintained by **FLASH EDGE INFORMATION TECHNOLOGY L.L.C** (**[FlashProxy](https://flash.io)**)
+— `admin@flash.io`.
 
 ## License
 

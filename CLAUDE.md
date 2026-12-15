@@ -403,6 +403,9 @@ not cached; the ClickHouse hostname must never be). It caches by the origin head
   Per-package configuration.
 - The overview trim is per package: each package decides on its own newest minute, so one package may
   drop its newest block while another keeps it.
+- The live `website.json` (and the zest copy) must carry `operator_url`, `terms_url` and
+  `contact_email` before a website built after the hostname change is deployed: the binary refuses to
+  start without them.
 - The live `/opt/flashproxy/sla` `website.json` and `worker.json` still need the `packages` list; they
   must be restarted and checked at deploy.
 - The threshold text for the four new products is accurate only once their probes exist and their
@@ -437,6 +440,14 @@ and website users read statements with no grant change.
   committed demo configs; `config/*.example.json` document the full shape. Both binaries
   **validate required fields and fail fast** (an unset `${ENV}` expands to `""`, which would
   otherwise silently mean an empty password) — keep that validation when adding fields.
+- **No hostname is built in.** Every public link comes from `website.json` and is required
+  (`checkSiteConfig`): `site_url` and `public_clickhouse.url` (scheme + host only, trailing slash
+  trimmed), `operator_url`, `terms_url` (absolute http(s)), `contact_email` (plain address). Pages
+  use `.SiteURL` / `.SiteHost`, `/sla` also `.TermsURL`, `.ContactEmail`, `.PublicCH`; JSON-LD
+  constants hold `{site_url}`, `{site_host}`, `{operator_url}`, filled JSON-escaped by
+  `Config.ld`. `TestPagesUseConfiguredHosts` fails if a page names a flashproxy/flash host itself
+  (the source repo link aside). The only hostnames left in code are the source repo URL and the
+  module path.
 - **Never log proxy credentials.** `worker` runs `redactURL` (`url.Redacted()`) on any proxy
   URL before logging. Preserve this in any new log line that includes a proxy URL.
 - **Scenario naming:** the direct baseline of scenario `X` is stored as `X_direct` (via
@@ -525,7 +536,8 @@ and website users read statements with no grant change.
 - **The admin is kept off the tunnel by Cloudflare, not by ClickHouse.** A loopback `<networks>`
   entry (`127.0.0.1` or `::1`) allows every address of the host, and cloudflared connects from
   `127.0.0.1`, so the tunnel matches it (verified 2026-12-09). The boundary is the WAF custom rule
-  on `ch.flashproxy.com` (`deploy/CLICKHOUSE-SETUP.md` §7.1): only `X-ClickHouse-User` logins of
+  on the ClickHouse public hostname (`ch.flashproxy.com`; `ch.flash.io` once it is routed, which needs
+  the same rule before its DNS record exists) (`deploy/CLICKHOUSE-SETUP.md` §7.1): only `X-ClickHouse-User` logins of
   `flashproxy-status-public` and `flashproxy-status-statements` pass. A new user that must use the
   tunnel, or a new hostname routed to this ClickHouse, needs the rule changed. Test it only with
   fake passwords (§8 #4).

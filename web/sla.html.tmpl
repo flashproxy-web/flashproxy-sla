@@ -24,7 +24,7 @@
 
     <article class="sla">
       <p class="sla-sub"><strong>100% Uptime Guarantee</strong> · automatic compensation · independently verifiable. Current network status: <a href="/" class="plain">{{.OverallLabel}}</a> · {{.Updated}}.</p>
-      <p class="muted"><em>Version 2.2 · Governed by and incorporated into the <a href="https://flashproxy.com/terms">Terms of Service</a>.</em></p>
+      <p class="muted"><em>Version 2.2 · Governed by and incorporated into the <a href="{{.TermsURL}}">Terms of Service</a>.</em></p>
 
       <h2>Covered Products</h2>
       <p>This SLA applies to the following FlashProxy products, each available in a <strong>per-GB tier</strong> and a <strong>time-based "Unlimited" tier</strong>:</p>
@@ -44,7 +44,7 @@
       <p>FlashProxy guarantees <strong>100% availability</strong> for each covered product. <strong>Any</strong> qualifying downtime or service degradation results in <strong>automatic, proportional compensation</strong> — no claim or ticket required. There is no monthly downtime allowance: the bar is 100%, and compensation accrues from the first qualifying minute (subject to the plan-type thresholds and exclusions below). This SLA is measured and enforced per product, per calendar month, per affected customer.</p>
 
       <h2>2. Definitions &amp; Measurement</h2>
-      <p>Availability is measured by FlashProxy's independent synthetic monitoring, which probes each covered product from <strong>multiple geographic vantage points at 1-minute granularity</strong> (US and EU; each product is measured from its geographically appropriate vantage). The live record and a <strong>rolling 13-month history</strong> are published at <a href="/" class="plain">status.flashproxy.com</a> and serve as the <strong>system of record</strong> for all SLA calculations (see §3 — this system and its data are fully public and integrity-protected).</p>
+      <p>Availability is measured by FlashProxy's independent synthetic monitoring, which probes each covered product from <strong>multiple geographic vantage points at 1-minute granularity</strong> (US and EU; each product is measured from its geographically appropriate vantage). The live record and a <strong>rolling 13-month history</strong> are published at <a href="/" class="plain">{{.SiteHost}}</a> and serve as the <strong>system of record</strong> for all SLA calculations (see §3 — this system and its data are fully public and integrity-protected).</p>
       <ul>
         <li><strong>Available</strong> — the product successfully establishes upstream proxy connections (<code>CONNECT → 200</code>) from a vantage point in that minute. This is the signal the Available/Down verdict is measured on. A vantage point is <em>available</em> in a minute when its connection checks in that minute meet the availability rule for the product (see <strong>Down</strong> below).</li>
         <li><strong>Degraded</strong> — the product is Available, but its <strong>average round-trip response time from its best (lowest-latency) vantage exceeds the product's Degraded threshold (see Covered Products) for 5 consecutive minutes</strong>. It remains Degraded until that average recovers below the threshold. Degraded time counts at <strong>½ weight</strong>.</li>
@@ -60,12 +60,12 @@
       <h2>3. Transparency &amp; Independent Verification</h2>
       <p>This SLA is <strong>independently auditable</strong>. Both the system that measures it and the raw data behind it are public, so any customer or third party can reproduce and challenge every figure.</p>
       <ul>
-        <li><strong>Fully open source.</strong> The complete monitoring system behind status.flashproxy.com — the probers, the dashboard, and the deployment — is published at <a href="https://github.com/flashproxy-web/flashproxy-sla">github.com/flashproxy-web/flashproxy-sla</a>. Anyone can inspect exactly how availability is measured and <strong>run their own identical instance</strong>.</li>
-        <li><strong>Public metrics database.</strong> The ClickHouse database that populates status.flashproxy.com is exposed to the public with <strong>full read access</strong>, so anyone can query the same raw measurements FlashProxy uses to calculate this SLA:
+        <li><strong>Fully open source.</strong> The complete monitoring system behind {{.SiteHost}} — the probers, the dashboard, and the deployment — is published at <a href="https://github.com/flashproxy-web/flashproxy-sla">github.com/flashproxy-web/flashproxy-sla</a>. Anyone can inspect exactly how availability is measured and <strong>run their own identical instance</strong>.</li>
+        <li><strong>Public metrics database.</strong> The ClickHouse database that populates {{.SiteHost}} is exposed to the public with <strong>full read access</strong>, so anyone can query the same raw measurements FlashProxy uses to calculate this SLA:
           <ul>
-            <li>Endpoint: <code>https://ch.flashproxy.com</code></li>
-            <li>User: <code>flashproxy-status-public</code> · Password: <code>flashproxy-public-ro</code> · Database: <code>sla</code></li>
-            <li>Example: <code>curl https://ch.flashproxy.com/ -H 'X-ClickHouse-User: flashproxy-status-public' -H 'X-ClickHouse-Key: flashproxy-public-ro' -d 'SELECT * FROM sla.probe_raw LIMIT 10'</code></li>
+            <li>Endpoint: <code>{{.PublicCH.URL}}</code></li>
+            <li>User: <code>{{.PublicCH.User}}</code> · Password: <code>{{.PublicCH.Password}}</code> · Database: <code>{{.PublicCH.DB}}</code></li>
+            <li>Example: <code>curl {{.PublicCH.URL}}/ -H 'X-ClickHouse-User: {{.PublicCH.User}}' -H 'X-ClickHouse-Key: {{.PublicCH.Password}}' -d 'SELECT * FROM {{.PublicCH.DB}}.probe_raw LIMIT 10'</code></li>
           </ul>
         </li>
         <li><strong>Tamper-evident by design.</strong> Every batch of measurements is committed to an <strong>append-only, hash-chained ledger</strong> (<code>sla.ledger</code>) whose heads are periodically <strong>Ed25519-signed</strong> (<code>sla.ledger_checkpoints</code>). Any retroactive edit, deletion, or reordering of a measurement breaks the chain against the signed checkpoints. The signing public key and the exact hashing scheme are published at <code>/api/meta</code>, and a one-command open-source verifier (<code>cmd/verify</code>) re-checks the entire chain and every signature using only public read access.</li>
@@ -106,13 +106,13 @@
       <h2>7. Automatic Application (No Claims)</h2>
       <p>FlashProxy's monitoring computes Monthly Availability per covered product and, using per-account usage data, identifies exactly which customers used an affected product during the impact window. The applicable <strong>SLA credit</strong> — a percentage of monthly spend (per-GB) or of total plan cost (time-based) — is applied automatically to the customer's account, with an in-dashboard notification. Customers do not need to file anything.</p>
       <p><strong>SLA compensation credits are issued within a maximum of 72 hours of the incident</strong> — measured from the resolution of the incident for time-based plans, and from the close of the affected billing month for per-GB plans (whose compensation is assessed across the full month).</p>
-      <p>Good-faith disputes are reviewed via <a href="mailto:contact@flashproxy.io">contact@flashproxy.io</a> within 30 days of issuance.</p>
+      <p>Good-faith disputes are reviewed via <a href="mailto:{{.ContactEmail}}">{{.ContactEmail}}</a> within 30 days of issuance.</p>
 
       <h2>8. Performance Targets (Service-Level Objectives)</h2>
       <p>The target response times under <strong>Covered Products</strong> are performance <em>objectives</em> and are not, in themselves, credit-bearing (latency and request success also depend on the customer's targets and network). The credit-bearing <strong>"Degraded" trigger is the per-product threshold defined in the Covered Products table and §2</strong>, applied uniformly by product. Shared ISP EU is in launch phase (Netherlands live, additional EU countries rolling out) and is measured from FlashProxy's EU vantage.</p>
 
       <h2>9. General Terms</h2>
-      <p>This SLA is the customer's sole and exclusive remedy for availability and performance shortfalls. Total compensation in any month will not exceed the limits stated in §5 and §6. FlashProxy may revise this SLA with at least 30 days' notice; the current version is always published at <a href="/sla" class="plain">status.flashproxy.com/sla</a>. Capitalized terms not defined here have the meaning given in the Terms of Service.</p>
+      <p>This SLA is the customer's sole and exclusive remedy for availability and performance shortfalls. Total compensation in any month will not exceed the limits stated in §5 and §6. FlashProxy may revise this SLA with at least 30 days' notice; the current version is always published at <a href="/sla" class="plain">{{.SiteHost}}/sla</a>. Capitalized terms not defined here have the meaning given in the Terms of Service.</p>
     </article>
 
     {{template "footer" .}}

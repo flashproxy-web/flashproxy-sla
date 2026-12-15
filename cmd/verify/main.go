@@ -6,9 +6,9 @@
 //
 // This is the tool the public uses to confirm FlashProxy has not altered the SLA
 // data. It needs nothing but the published ClickHouse credentials and public key
-// (both at https://status.flashproxy.com/api/meta).
+// (both at /api/meta on the status site, e.g. https://status.flash.io/api/meta).
 //
-//	go run ./cmd/verify -ch https://ch.flashproxy.com -user flashproxy-status-public \
+//	go run ./cmd/verify -ch https://<public-clickhouse-host> -user flashproxy-status-public \
 //	    -pass flashproxy-public-ro -pubkey <base64>
 //
 // Rows are read in seq-ordered pages of about -chunk-rows rows (default 200000):
@@ -31,7 +31,7 @@ import (
 )
 
 func main() {
-	chURL := flag.String("ch", "", "ClickHouse HTTP URL (e.g. https://ch.flashproxy.com)")
+	chURL := flag.String("ch", "", "ClickHouse HTTP URL (required; public_clickhouse.url in /api/meta)")
 	db := flag.String("db", "sla", "database")
 	user := flag.String("user", "flashproxy-status-public", "ClickHouse user")
 	pass := flag.String("pass", "", "ClickHouse password")

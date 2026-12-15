@@ -32,7 +32,9 @@ func chromeServer(t *testing.T) *server {
 	const web = "../../web"
 	cfg := Config{
 		SiteURL: "https://status.example", WebDir: web, ClickHouse: chConn{DB: "sla"},
-		Packages: []slo.Package{{Short: "datacenter", Name: "Datacenter"}},
+		OperatorURL: "https://operator.example", TermsURL: "https://operator.example/legal/terms", ContactEmail: "disputes@operator.example",
+		PublicClickHouse: publicCH{URL: "https://ch.status.example", DB: "sla", User: "public-user", Password: "public-key"},
+		Packages:         []slo.Package{{Short: "datacenter", Name: "Datacenter"}},
 	}
 	fetched := time.Date(2026, 11, 13, 17, 17, 42, 0, time.UTC)
 	return &server{
