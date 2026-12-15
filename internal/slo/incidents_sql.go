@@ -89,24 +89,30 @@ func IncidentsSQL(db string, windowMin int, s SLO, alts []Package) string {
 		downExpr = "multiIf(" + strings.Join(dn, ", ") + ", " + downExpr + ")"
 	}
 
+	aWhere, aMs, aSucc, _, aHaving := availCols()
+	// the dev rule needs scenario and target in the subquery; the published one does not
+	aCols := ""
+	if DevBuild {
+		aCols = "scenario, target, "
+	}
 	return fmt.Sprintf(`
 WITH
   -- raw rows -> canonical package; is_alt = 1 for rows under an alt key
   per_vantage_raw AS (
     SELECT pkg, vantage, t, toUInt8(pkg != raw) AS is_alt,
-           round(avg(ttfb_ms), 1) AS ms,
-           round(100 * sum(success) / count(), 2) AS succ
+           %[7]s AS ms,
+           %[8]s AS succ
     FROM (
-      SELECT package AS raw, %[3]s AS pkg, vantage, ttfb_ms, success,
+      SELECT package AS raw, %[3]s AS pkg, vantage, %[10]sttfb_ms, success,
              toUInt32(toUnixTimestamp(toStartOfMinute(ts))) AS t
       FROM %[1]s.probe_raw
-      WHERE scenario = 'connect'
+      WHERE %[9]s
         AND ts > now() - INTERVAL %[2]d MINUTE
     )
     -- the Grid: windowMin minutes ending at the start of the current minute
     WHERE t >= toUnixTimestamp(toStartOfMinute(now())) - 60 * %[2]d + 60
       AND t <= toUnixTimestamp(toStartOfMinute(now()))
-    GROUP BY pkg, vantage, t, is_alt
+    GROUP BY pkg, vantage, t, is_alt%[11]s
   ),
   -- one row per (package, vantage, minute); the short key wins over an alt row
   per_vantage AS (
@@ -156,7 +162,7 @@ SELECT pkg AS package, state AS type,
        min(t) AS start, max(t) + 60 AS end, count() AS minutes
 FROM runs
 GROUP BY pkg, state, k
-ORDER BY package, start`, db, windowMin, mapping, downExpr, thrExpr, s.DegradedForMin)
+ORDER BY package, start`, db, windowMin, mapping, downExpr, thrExpr, s.DegradedForMin, aMs, aSucc, aWhere, aCols, aHaving)
 }
 
 // FetchIncidentsAlts runs IncidentsSQL and returns the incidents, same as

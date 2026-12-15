@@ -131,8 +131,12 @@ func TestPageChrome(t *testing.T) {
 			if stamp == "" || !strings.HasSuffix(text, stamp) {
 				t.Errorf("header text %q does not end with an `updated YYYY-MM-DD HH:MM UTC` time", text)
 			}
-			if got := strings.TrimSpace(strings.TrimSuffix(text, strings.TrimPrefix(stamp, "updated"))); got != p.header {
-				t.Errorf("header text = %q, want %q", got, p.header)
+			want := p.header
+			if slo.DevBuild { // -tags dev: red [DEV] after the site name
+				want = strings.Replace(want, "FlashProxy SLA", "FlashProxy SLA [DEV]", 1)
+			}
+			if got := strings.TrimSpace(strings.TrimSuffix(text, strings.TrimPrefix(stamp, "updated"))); got != want {
+				t.Errorf("header text = %q, want %q", got, want)
 			}
 			if p.name == "weekly" && stamp != "updated 2026-11-13 17:17 UTC" {
 				t.Errorf("weekly header time = %q, want the cache's FetchedAt", stamp)
@@ -214,6 +218,26 @@ func TestPartialsNotServed(t *testing.T) {
 	s := chromeServer(t)
 	if w := wkGet(s, "/partials.html.tmpl"); w.Code != http.StatusNotFound {
 		t.Errorf("GET /partials.html.tmpl = %d, want 404", w.Code)
+	}
+}
+
+// A dev build publishes its exclude list; a normal build has neither dev key.
+func TestMetaDevKeys(t *testing.T) {
+	w := wkGet(chromeServer(t), "/api/meta")
+	var m map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &m); err != nil || w.Code != http.StatusOK {
+		t.Fatalf("GET /api/meta = %d, %v", w.Code, err)
+	}
+	_, hasBuild := m["dev_build"]
+	ex, hasEx := m["dev_exclude_targets"]
+	if !slo.DevBuild {
+		if hasBuild || hasEx {
+			t.Errorf("normal build published dev keys: dev_build=%v dev_exclude_targets=%v", m["dev_build"], ex)
+		}
+		return
+	}
+	if _, ok := ex.([]any); !ok {
+		t.Errorf("dev_exclude_targets = %v, want a JSON array", ex)
 	}
 }
 

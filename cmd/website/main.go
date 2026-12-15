@@ -66,6 +66,9 @@ type Config struct {
 	// short-key row is used when one exists, otherwise the alt-key row
 	// (slo.MergeAlts). The loader copies the thresholds into SLO.PackageDegradedMs.
 	Packages []slo.Package `json:"packages"`
+	// DevExcludeTargets: probe targets the dev build's all-probes rule leaves out
+	// (slo availability.go). Only a dev build (-tags dev) accepts it.
+	DevExcludeTargets []string `json:"dev_exclude_targets"`
 }
 
 // altKey returns the alternate probe key for pkg, or "" when none applies (not
@@ -163,7 +166,7 @@ type server struct {
 }
 
 func main() {
-	cfgPath := flag.String("config", "config/website.json", "config path")
+	cfgPath := flag.String("config", defaultConfigPath(), "config path")
 	showVersion := version.Flag()
 	flag.Parse()
 	version.Exit("website", *showVersion)
@@ -216,6 +219,7 @@ func parsePage(webDir, page string) *template.Template {
 // release version the footer shows (internal/version).
 var pageFuncs = template.FuncMap{
 	"version": version.Version,
+	"dev":     func() bool { return slo.DevBuild }, // red [DEV] in the header of a -tags dev build
 }
 
 // pageHead is what the shared header needs from a page. Every page data struct
@@ -287,6 +291,24 @@ func (s *server) middleware(h http.Handler) http.Handler {
 	})
 }
 
+// A dev build (-tags dev) installs beside the published one: its binary is
+// website-dev, its pages web-dev/ and its config website-dev.json (package
+// flashproxy-sla-dev, deploy/build-deb-dev.sh), so its defaults never pick up
+// the published site's files.
+func defaultWebDir() string {
+	if slo.DevBuild {
+		return "web-dev"
+	}
+	return "web"
+}
+
+func defaultConfigPath() string {
+	if slo.DevBuild {
+		return "config/website-dev.json"
+	}
+	return "config/website.json"
+}
+
 func loadConfig(p string) Config {
 	b, err := os.ReadFile(p)
 	if err != nil {
@@ -305,13 +327,19 @@ func loadConfig(p string) Config {
 	}
 	c.SiteURL = strings.TrimRight(c.SiteURL, "/")
 	if c.WebDir == "" {
-		c.WebDir = "web"
+		c.WebDir = defaultWebDir()
 	}
 	if c.ClickHouse.URL == "" || c.ClickHouse.User == "" || c.ClickHouse.DB == "" {
 		log.Fatalf("config: clickhouse url/db/user must be set (check for unset ${ENV})")
 	}
 	if err := checkPackageAlts(c.Packages); err != nil {
 		log.Fatalf("config: %v", err)
+	}
+	if err := slo.SetDevExcludeTargets(c.DevExcludeTargets); err != nil {
+		log.Fatalf("config: %v", err)
+	}
+	if slo.DevBuild {
+		log.Printf("DEV BUILD: availability counts every through-proxy probe per vantage-minute (excluded targets %q); NOT the published SLA rule", c.DevExcludeTargets)
 	}
 	c.SLO.PackageDegradedMs = slo.PackageTargets(c.Packages)
 	if err := slo.CheckPackageDegradedMs(c.SLO.PackageDegradedMs); err != nil {
@@ -621,7 +649,7 @@ func (s *server) handleMeta(w http.ResponseWriter, r *http.Request) {
 	}
 	pub := s.cfg.SLO
 	pub.PackageDegradedMs = nil // published per package in "packages" below
-	writeJSON(w, map[string]any{
+	meta := map[string]any{
 		"version":           version.Version(),  // release version (VERSION; tag v<version>)
 		"revision":          version.Revision(), // git commit of the build, "" when unknown
 		"public_clickhouse": s.cfg.PublicClickHouse,
@@ -641,7 +669,17 @@ func (s *server) handleMeta(w http.ResponseWriter, r *http.Request) {
 			"checkpoint_sig":    "ed25519 over 'ckpt|stream|seq|entry_hash|ts'",
 			"note":              "Tamper-evidence: any altered/deleted/reordered row breaks the recomputed hashes vs the signed checkpoints. Run cmd/verify to check independently.",
 		},
-	})
+	}
+	if slo.DevBuild { // only a dev build says so; the published API is unchanged
+		meta["dev_build"] = true
+		// The dev rule's target filter, so a dev verdict is reproducible from /api/meta.
+		ex := slo.DevExcludeTargets()
+		if ex == nil {
+			ex = []string{} // [] not null: "nothing excluded" is explicit
+		}
+		meta["dev_exclude_targets"] = ex
+	}
+	writeJSON(w, meta)
 }
 
 // --- SEO / GEO: server-side rendered home + crawler files ---

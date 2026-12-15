@@ -18,15 +18,16 @@ func MinutesRangeSQL(db string, pkgs []string, from, to int64) string {
 	for i, p := range pkgs {
 		quoted[i] = sqlStr(p)
 	}
+	where, ms, succ, samples, having := availCols()
 	return fmt.Sprintf(`SELECT package, vantage,
   toUInt32(toUnixTimestamp(toStartOfMinute(ts))) AS t,
-  round(avg(ttfb_ms), 1)                 AS response_ms_avg,
-  round(100 * sum(success) / count(), 2) AS success_pct,
-  toUInt32(count())                      AS samples
-FROM %s.probe_raw
-WHERE scenario = 'connect' AND package IN (%s)
-  AND ts >= toDateTime(%d, 'UTC') AND ts < toDateTime(%d, 'UTC')
-GROUP BY package, vantage, t ORDER BY package, vantage, t`, db, strings.Join(quoted, ", "), from, to)
+  %[5]s AS response_ms_avg,
+  %[6]s AS success_pct,
+  %[7]s AS samples
+FROM %[1]s.probe_raw
+WHERE %[8]s AND package IN (%[2]s)
+  AND ts >= toDateTime(%[3]d, 'UTC') AND ts < toDateTime(%[4]d, 'UTC')
+GROUP BY package, vantage, t%[9]s ORDER BY package, vantage, t`, db, strings.Join(quoted, ", "), from, to, ms, succ, samples, where, having)
 }
 
 // rangePackagesSQL lists the packages with connect rows in [from, to).
