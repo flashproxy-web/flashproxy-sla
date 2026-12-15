@@ -45,10 +45,12 @@ ALTER SETTINGS PROFILE sla_website SETTINGS
     max_memory_usage_for_user = 1500000000,
     cancel_http_readonly_queries_on_client_close = 1;
 
--- Verify (2 rows, each showing the 1000000000 / 1500000000 caps):
---   SELECT name, value FROM system.settings_profile_elements
+-- Verify (4 rows: each profile with max_memory_usage 1000000000 and
+-- max_memory_usage_for_user 1500000000):
+--   SELECT profile_name, setting_name, value FROM system.settings_profile_elements
 --    WHERE profile_name IN ('sla_public', 'sla_website')
---      AND setting_name IN ('max_memory_usage', 'max_memory_usage_for_user');
+--      AND setting_name IN ('max_memory_usage', 'max_memory_usage_for_user')
+--    ORDER BY profile_name, setting_name;
 --   (or: SHOW CREATE SETTINGS PROFILE sla_public; SHOW CREATE SETTINGS PROFILE sla_website;)
 -- Then watch for MEMORY_LIMIT_EXCEEDED (code 241) from either reader for a day:
 --   SELECT user, count() FROM system.query_log
