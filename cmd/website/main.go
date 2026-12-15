@@ -106,13 +106,14 @@ func checkSiteConfig(c *Config) error {
 	return nil
 }
 
-// checkAbsURL requires an absolute http(s) URL with a host.
+// checkAbsURL requires an absolute http(s) URL with a hostname ("https://:8080"
+// parses with Host ":8080" but no hostname, so Host alone is not enough).
 func checkAbsURL(name, v string) error {
 	if v == "" {
 		return fmt.Errorf("%s must be set", name)
 	}
 	u, err := url.Parse(v)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil {
 		return fmt.Errorf("%s %q is not an absolute http(s) URL", name, v)
 	}
 	return nil

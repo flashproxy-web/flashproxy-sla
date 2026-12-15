@@ -22,6 +22,13 @@ func TestCheckSiteConfig(t *testing.T) {
 	if err := checkSiteConfig(&c); err != nil {
 		t.Fatalf("valid config: %v", err)
 	}
+	for _, ok := range []string{"http://127.0.0.1:8090", "http://localhost:8090", "https://[::1]:8080"} {
+		c := validSiteConfig()
+		c.SiteURL = ok
+		if err := checkSiteConfig(&c); err != nil {
+			t.Errorf("site_url %q refused: %v", ok, err)
+		}
+	}
 	if c.SiteURL != "https://status.example" || c.PublicClickHouse.URL != "https://ch.example" {
 		t.Errorf("trailing slash kept: %q %q", c.SiteURL, c.PublicClickHouse.URL)
 	}
@@ -34,6 +41,9 @@ func TestCheckSiteConfig(t *testing.T) {
 		"site_url with query":    func(c *Config) { c.SiteURL = "https://status.example?x=1" },
 		"site_url not http":      func(c *Config) { c.SiteURL = "ftp://status.example" },
 		"site_url relative":      func(c *Config) { c.SiteURL = "status.example" },
+		"site_url no hostname":   func(c *Config) { c.SiteURL = "https://:8080" },
+		"public ch no hostname":  func(c *Config) { c.PublicClickHouse.URL = "https://:" },
+		"terms_url no hostname":  func(c *Config) { c.TermsURL = "https://:443/terms" },
 		"no public ch url":       func(c *Config) { c.PublicClickHouse.URL = "" },
 		"public ch url path":     func(c *Config) { c.PublicClickHouse.URL = "https://ch.example/db" },
 		"no public ch user":      func(c *Config) { c.PublicClickHouse.User = "" },
