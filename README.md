@@ -150,7 +150,9 @@ three users (concurrency-capped via `max_concurrent_queries_for_user`):
 
 The public profile is bounded on every axis (rows, bytes, memory per-query and
 per-user, execution time, concurrency) so the published credential can't be used for a
-resource-exhaustion query. Because it's internet-facing, the deploy also sets
+resource-exhaustion query. Both reader profiles (public and website) are held to 1 GB per
+query and 1.5 GB per user, so neither can fill the server and starve the workers' inserts
+(`deploy/migrations/005-reader-memory-caps.sql`). Because it's internet-facing, the deploy also sets
 `select_from_system_db_requires_grant` so it can't read `system.*` (query logs /
 password hashes) — see `deploy/clickhouse-deploy-prompt.md`.
 
