@@ -221,6 +221,26 @@ func TestPartialsNotServed(t *testing.T) {
 	}
 }
 
+// A dev build publishes its exclude list; a normal build has neither dev key.
+func TestMetaDevKeys(t *testing.T) {
+	w := wkGet(chromeServer(t), "/api/meta")
+	var m map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &m); err != nil || w.Code != http.StatusOK {
+		t.Fatalf("GET /api/meta = %d, %v", w.Code, err)
+	}
+	_, hasBuild := m["dev_build"]
+	ex, hasEx := m["dev_exclude_targets"]
+	if !slo.DevBuild {
+		if hasBuild || hasEx {
+			t.Errorf("normal build published dev keys: dev_build=%v dev_exclude_targets=%v", m["dev_build"], ex)
+		}
+		return
+	}
+	if _, ok := ex.([]any); !ok {
+		t.Errorf("dev_exclude_targets = %v, want a JSON array", ex)
+	}
+}
+
 // /api/meta publishes the release version (and the revision, possibly empty).
 func TestMetaVersion(t *testing.T) {
 	w := wkGet(chromeServer(t), "/api/meta")

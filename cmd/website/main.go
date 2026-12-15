@@ -672,6 +672,12 @@ func (s *server) handleMeta(w http.ResponseWriter, r *http.Request) {
 	}
 	if slo.DevBuild { // only a dev build says so; the published API is unchanged
 		meta["dev_build"] = true
+		// The dev rule's target filter, so a dev verdict is reproducible from /api/meta.
+		ex := slo.DevExcludeTargets()
+		if ex == nil {
+			ex = []string{} // [] not null: "nothing excluded" is explicit
+		}
+		meta["dev_exclude_targets"] = ex
 	}
 	writeJSON(w, meta)
 }
