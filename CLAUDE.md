@@ -420,6 +420,10 @@ inserts are idempotent (events: migration `003`). `schema/roles.sql` creates `sl
 (SELECT+INSERT); the **public** user is published (resource-capped on every axis) so anyone
 can reproduce the page, the **website** user renders, the **worker**
 user writes. The read/write split is the mechanism that makes the data trustworthy — keep it.
+Both reader profiles are capped at 1 GB per query and 1.5 GB per user (migration `005`, IT-176): the
+server's `max_server_memory_usage` is 4 GiB, and one website burst summed 3.7 GB on 2026-12-12. A cap
+change needs a new migration as well as `roles.sql` (`IF NOT EXISTS` never alters a live profile), and
+`ALTER SETTINGS PROFILE` replaces the whole list: restate every setting.
 
 Passwords are `${ENV}` placeholders in the SQL; substitute at bootstrap. The Docker demo
 shortcuts this with a single `sla` admin user — production uses the three scoped roles.

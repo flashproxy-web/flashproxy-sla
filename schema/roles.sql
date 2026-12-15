@@ -45,6 +45,12 @@ GRANT SELECT, INSERT ON sla.incident_statements TO sla_statements_writer;
 -- Public profile is internet-reachable, so it is bounded on EVERY axis: rows,
 -- bytes, memory (per query AND per user), execution time, and concurrency. Row
 -- caps alone do not bound a cross-join / numbers() / groupArray memory bomb.
+--
+-- Memory (IT-176, migration 005): the server is capped at 4 GiB
+-- (max_server_memory_usage), so public + website at 1.5 GB per user each leave
+-- the worker's inserts room; a reader burst fails fast instead of filling the
+-- server. Measured 2026-12-02..15: largest query 397 MB (public) / 442 MB
+-- (website); the website's concurrent sum reached 3.7 GB in a burst on 12-12.
 CREATE SETTINGS PROFILE IF NOT EXISTS sla_public SETTINGS
     readonly = 1,
     allow_ddl = 0,
@@ -54,8 +60,8 @@ CREATE SETTINGS PROFILE IF NOT EXISTS sla_public SETTINGS
     max_rows_to_read = 100000000,
     max_bytes_to_read = 2000000000,
     max_result_rows = 1000000,
-    max_memory_usage = 2000000000,
-    max_memory_usage_for_user = 4000000000,
+    max_memory_usage = 1000000000,
+    max_memory_usage_for_user = 1500000000,
     cancel_http_readonly_queries_on_client_close = 1;
 
 CREATE SETTINGS PROFILE IF NOT EXISTS sla_website SETTINGS
@@ -64,7 +70,8 @@ CREATE SETTINGS PROFILE IF NOT EXISTS sla_website SETTINGS
     allow_introspection_functions = 0,
     max_concurrent_queries_for_user = 50,
     max_execution_time = 30,
-    max_memory_usage = 4000000000,
+    max_memory_usage = 1000000000,
+    max_memory_usage_for_user = 1500000000,
     cancel_http_readonly_queries_on_client_close = 1;
 
 CREATE SETTINGS PROFILE IF NOT EXISTS sla_worker SETTINGS
