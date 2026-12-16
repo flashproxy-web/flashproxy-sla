@@ -1,0 +1,89 @@
+name: package
+
+# Builds both .deb packages (flashproxy-sla, flashproxy-sla-dev) with
+# deploy/build-deb.sh and uploads them as the artifact "debs". Called by ci.yml
+# (every run, so packaging is tested before a tag) and by release.yml (on a tag).
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: "git ref to build (default: the calling run's ref)"
+        type: string
+        default: ""
+      version:
+        description: "version the build must have; the run fails if deploy/version.sh disagrees"
+        type: string
+        default: ""
+    outputs:
+      version:
+        description: the version the packages and binaries carry
+        value: ${{ jobs.deb.outputs.version }}
+
+permissions:
+  contents: read
+
+jobs:
+  deb:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      # Actions are pinned to commit SHAs; Dependabot updates the SHA and the comment.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0 # deploy/version.sh needs the tags (git describe)
+          persist-credentials: false
+
+      # Production is built with the box's Go, which tracks stable.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+
+      # The one source of the version: deploy/version.sh, passed to both scripts.
+      - name: version
+        id: version
+        env:
+          WANT: ${{ inputs.version }}
+        run: |
+          v=$(deploy/version.sh)
+          echo "version $v"
+          if [ -n "$WANT" ] && [ "$v" != "$WANT" ]; then
+            echo "::error::deploy/version.sh says $v, the caller wants $WANT"
+            exit 1
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: build
+        run: deploy/build-deb.sh -v "${{ steps.version.outputs.version }}" -a amd64 -o out
+
+      # Every binary in both packages must report the package's version.
+      - name: check versions
+        env:
+          V: ${{ steps.version.outputs.version }}
+        run: |
+          set -eu
+          for deb in out/*.deb; do
+            pv=$(dpkg-deb -f "$deb" Version)
+            [ "$pv" = "$V" ] || { echo "::error::$deb: package version $pv, want $V"; exit 1; }
+            d=$(mktemp -d); dpkg-deb -x "$deb" "$d"
+            for b in "$d"/opt/flashproxy/sla/*; do
+              [ -f "$b" ] && [ -x "$b" ] || continue
+              out=$("$b" -version)
+              echo "$deb: $out"
+              # "<name> <version> (<revision>)"; website-dev reports itself as website.
+              got=$(printf '%s\n' "$out" | awk '{print $2}')
+              [ "$got" = "$V" ] || { echo "::error::$b -version = '$out', want version $V"; exit 1; }
+            done
+          done
+          (cd out && sha256sum *.deb > SHA256SUMS && cat SHA256SUMS)
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: debs
+          path: |
+            out/*.deb
+            out/SHA256SUMS
+          if-no-files-found: error

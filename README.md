@@ -230,19 +230,22 @@ allowed); a worker config with a `packages` key refuses to start:
 
 ## Versioning and releases
 
-The release version is the [`VERSION`](VERSION) file ([semantic versioning](https://semver.org),
-`MAJOR.MINOR.PATCH`). It is embedded in every binary at build time, so `make`, a plain
-`go build` and the Docker image all carry it. Every binary prints it with `-version`
-(`website 1.0.0 (abc123def456)`; the git commit is shown when Go could stamp it) and logs it
-at startup; the website also publishes it in `/api/meta` (`version`, `revision`) and links
-it in the page footer to its GitHub release.
+The version is the git tag ([semantic versioning](https://semver.org), `vMAJOR.MINOR.PATCH`).
+It is not kept in a file: every build takes it from [`deploy/version.sh`](deploy/version.sh)
+(the tag on a tagged commit, `git describe` such as `1.0.5-3-gabc1234` otherwise) and sets it
+in the binaries with `-ldflags -X`. `make` (`make version` prints it, `make build VERSION=x`
+overrides it), `deploy/build-deb.sh`, the Docker image and the CI workflows all do this. Every
+binary prints it with `-version` (`website 1.0.5 (abc123def456)`; the git commit is shown when Go
+could stamp it) and logs it at startup; the website also publishes it in `/api/meta` (`version`,
+`revision`) and links it in the page footer to its GitHub release (to the commit for a build
+that is not a release).
 
-To release:
-
-1. In a pull request, set `VERSION` to the new version (a test checks its format) and merge it.
-2. Tag the merge commit `v<VERSION>` (for example `v1.0.0`) and publish a GitHub release from
-   the tag. The footer links to `releases/tag/v<VERSION>`, so publish the release before
-   deploying the build that carries the new number.
+To release, push a tag: `git tag v1.0.5 <commit> && git push origin v1.0.5`. The
+[`release`](.github/workflows/release.yml) workflow runs the tests on the tag, builds
+`flashproxy-sla_<version>_amd64.deb` and `flashproxy-sla-dev_<version>_amd64.deb` with that
+version, checks every packaged binary reports it, and attaches both packages and `SHA256SUMS`
+to the tag's GitHub release (creating the release with generated notes if it does not exist).
+To rebuild the packages of an existing tag, run the workflow by hand with that tag.
 
 ## Transparency & the SLA
 

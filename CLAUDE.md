@@ -484,15 +484,29 @@ and website users read statements with no grant change.
 
 ## Versioning
 
-- The release version is `VERSION` at the repo root (semver; `internal/version` tests its format).
-  It is embedded by the root package (`version.go`, `//go:embed`, because embed cannot reach a parent
-  directory) and read through `internal/version` (`Version`, `Revision` from Go's build info, `String`,
-  `Flag`/`Exit` for `-version`). Every binary has `-version` and logs `version.String` at startup; the
-  website adds `version`/`revision` to `/api/meta` and a `v<VERSION>` footer link to the GitHub release
-  (template func `version`, registered in `parsePage`: parse page templates with `parsePage`, a bare
-  `template.ParseFiles` fails on the footer).
-- Releases are tagged and published on GitHub by the owner, by hand: bump `VERSION` in a PR, merge,
-  tag the merge commit `v<VERSION>`. Do not create tags or releases unasked.
+- **The version comes from the git tag and is set by the build; there is no `VERSION` file.**
+  `deploy/version.sh` is the one source: `1.0.5` on a commit tagged `v1.0.5`, `git describe`
+  otherwise (`1.0.5-3-gabc1234`, `-dirty` for a modified tree; `0.0.0-<sha>` without tags). Every
+  build path passes it as `-ldflags "-X github.com/flashproxy/flashproxy-status/internal/version.version=<v>"`:
+  the Makefile (`VERSION ?=`, override `make build VERSION=x`; `make version` prints it),
+  `deploy/build-deb.sh` (`-v`, same value for the packages and their binaries), the
+  Dockerfile (`ARG VERSION`, set by `make up`/`demo` through compose; `.git` is not in the build
+  context) and the workflows. A new build path must pass it too. Without the flag a binary falls back
+  to the module version Go stamps from the tag, then `0.0.0-dev`.
+- `internal/version`: `Version`, `Revision` (Go's build info), `IsRelease` (a tagged version, not a
+  describe/pseudo/dirty one), `SourceURL`, `String`, `Flag`/`Exit` for `-version`. Every binary has
+  `-version` and logs `version.String` at startup; the website adds `version`/`revision` to
+  `/api/meta` and a `v<version>` footer link (template funcs `version`, `sourceURL`, registered in
+  `parsePage`: parse page templates with `parsePage`, a bare `template.ParseFiles` fails on the
+  footer). The link goes to the GitHub release for a release build, else to the commit.
+- **Releases are built by GitHub Actions, not by hand.** Pushing a tag `v<MAJOR.MINOR.PATCH>[-pre]`
+  runs `.github/workflows/release.yml`: vet + race tests on the tag, then `package.yml` builds both
+  debs (`flashproxy-sla`, `flashproxy-sla-dev`, amd64, Go stable), checks that every packaged binary's
+  `-version` equals the tag, and the files plus `SHA256SUMS` are attached to the tag's GitHub release
+  (created with generated notes, marked pre-release for a `-pre` tag, if it does not exist yet;
+  re-uploads replace the files). `workflow_dispatch` with `tag` re-runs it for an existing tag.
+  `ci.yml` runs `package.yml` on every run too (artifact `debs`), so packaging is tested before a
+  tag. Tags are created by the owner: do not create tags or releases unasked.
 
 ## Deploy
 
@@ -508,7 +522,9 @@ and website users read statements with no grant change.
   footer calls the `version` template func (an older binary cannot parse the new `web/`) and the binary
   requires `monthly.html.tmpl` (it cannot start with an older `web/`). Keep the previous `web/` next to
   the previous binary.
-- **Manual deploy:** `make build` in the repo, copy the binaries and `web/` to
+- **Packages:** the release's `flashproxy-sla_<v>_amd64.deb` installs the binaries and `web/` under
+  `/opt/flashproxy/sla` (one unit, as required above); `deploy/build-deb.sh` builds both (one script,
+  `-p sla|sla-dev|all`, `-a amd64|arm64`; `make debs`, `make deb`, `make deb-dev`) locally. **Manual deploy:** `make build` in the repo, copy the binaries and `web/` to
   `/opt/flashproxy/sla`, restart the unit. Website checklist (do not run unasked):
   1. Build the website binary (`make website`).
   2. Copy the whole `web/` directory, including `package.html.tmpl`, next to the binary.

@@ -300,10 +300,12 @@ func parsePage(webDir, page string) *template.Template {
 }
 
 // pageFuncs are the functions every page template may call. version is the
-// release version the footer shows (internal/version).
+// version the footer shows and sourceURL its link: the GitHub release for a
+// release build, else the commit (internal/version).
 var pageFuncs = template.FuncMap{
-	"version": version.Version,
-	"dev":     func() bool { return slo.DevBuild }, // red [DEV] in the header of a -tags dev build
+	"version":   version.Version,
+	"sourceURL": version.SourceURL,
+	"dev":       func() bool { return slo.DevBuild }, // red [DEV] in the header of a -tags dev build
 }
 
 // pageHead is what the shared header needs from a page. Every page data struct
@@ -377,7 +379,7 @@ func (s *server) middleware(h http.Handler) http.Handler {
 
 // A dev build (-tags dev) installs beside the published one: its binary is
 // website-dev, its pages web-dev/ and its config website-dev.json (package
-// flashproxy-sla-dev, deploy/build-deb-dev.sh), so its defaults never pick up
+// flashproxy-sla-dev, deploy/build-deb.sh -p sla-dev), so its defaults never pick up
 // the published site's files.
 func defaultWebDir() string {
 	if slo.DevBuild {
@@ -733,7 +735,7 @@ func (s *server) handleMeta(w http.ResponseWriter, r *http.Request) {
 	pub := s.cfg.SLO
 	pub.PackageDegradedMs = nil // published per package in "packages" below
 	meta := map[string]any{
-		"version":           version.Version(),  // release version (VERSION; tag v<version>)
+		"version":           version.Version(),  // build version (deploy/version.sh; release tag v<version>)
 		"revision":          version.Revision(), // git commit of the build, "" when unknown
 		"public_clickhouse": s.cfg.PublicClickHouse,
 		"slo":               pub,

@@ -1,11 +1,19 @@
 // Package version is the release version of every binary in this repo.
 //
-// The version is the VERSION file at the repo root, embedded at build time, so a
-// plain `go build`, `make` and the Docker build all carry it with no flags. It
-// is bumped by hand in the commit a release is tagged from (tag v<VERSION>, see
-// "Releasing" in README.md). The git revision comes from the build info Go
-// stamps into the binary; it is empty when Go could not stamp it (a build from a
-// worktree, or with -buildvcs=false).
+// The version is not kept in a file: the build sets it, from the git tag, with
+//
+//	-ldflags "-X github.com/flashproxy/flashproxy-status/internal/version.version=<v>"
+//
+// Every build path does this (Makefile, deploy/build-deb.sh, the Dockerfile, the
+// GitHub workflows), and all of them take <v> from deploy/version.sh: the tag
+// without its "v" on a tagged commit ("1.0.5"), `git describe` otherwise
+// ("1.0.5-3-gabc1234[-dirty]"). A release is cut by pushing a tag v<semver>;
+// .github/workflows/release.yml builds the packages with that version.
+//
+// A plain `go build` without the flag falls back to the module version Go
+// stamps from the tag (Go 1.24+), then to Unknown. The git revision comes from
+// the build info Go stamps into the binary; it is empty when Go could not stamp
+// it (no .git, or -buildvcs=false).
 package version
 
 import (
@@ -15,18 +23,51 @@ import (
 	"regexp"
 	"runtime/debug"
 	"strings"
-
-	flashproxystatus "github.com/flashproxy/flashproxy-status"
 )
+
+// version is set at build time with -ldflags -X (see the package comment).
+var version string
+
+// Unknown is the version of a build that was given none and could not find one.
+const Unknown = "0.0.0-dev"
 
 // semverRe is MAJOR.MINOR.PATCH with an optional pre-release (1.1.0-rc.1).
 var semverRe = regexp.MustCompile(`^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?$`)
 
-// Version is the release version, for example "1.0.0".
-func Version() string { return strings.TrimSpace(flashproxystatus.VersionFile) }
+// untaggedRe matches what a build of an untagged or modified tree carries:
+// git describe's "-<n>-g<sha>" and "-dirty", and Go's pseudo-version
+// "-0.<yyyymmddhhmmss>-<sha12>".
+var untaggedRe = regexp.MustCompile(`(-\d+-g[0-9a-f]{4,}(-dirty)?|-dirty|\.\d{14}-[0-9a-f]{12})$`)
 
-// Valid reports whether v is a version VERSION may hold.
+// Version is the version the binary was built as, for example "1.0.5".
+func Version() string { return resolve(version, mainVersion()) }
+
+// resolve picks the build-set version, else Go's stamped module version, else Unknown.
+func resolve(set, stamped string) string {
+	if v := strings.TrimSpace(set); v != "" {
+		return v
+	}
+	if v := strings.TrimPrefix(stamped, "v"); v != "" && v != "(devel)" {
+		return v
+	}
+	return Unknown
+}
+
+func mainVersion() string {
+	if bi, ok := debug.ReadBuildInfo(); ok {
+		return bi.Main.Version
+	}
+	return ""
+}
+
+// Valid reports whether v is a version a release tag (v<version>) may carry.
 func Valid(v string) bool { return semverRe.MatchString(v) }
+
+// IsRelease reports whether v names a tagged release: a valid version that is
+// not a describe/pseudo version of an untagged or dirty tree and not Unknown.
+func IsRelease(v string) bool {
+	return Valid(v) && !untaggedRe.MatchString(v) && v != Unknown
+}
 
 // Revision is the git commit the binary was built from (12 characters) with
 // "-dirty" when the tree had uncommitted changes; "" when unknown.
@@ -54,8 +95,21 @@ func Revision() string {
 	return rev
 }
 
+// SourceURL is the public source of this build: its GitHub release for a
+// release, else its commit, else the repository.
+func SourceURL() string {
+	const repo = "https://github.com/flashproxy-web/flashproxy-sla"
+	if v := Version(); IsRelease(v) {
+		return repo + "/releases/tag/v" + v
+	}
+	if r := strings.TrimSuffix(Revision(), "-dirty"); r != "" {
+		return repo + "/commit/" + r
+	}
+	return repo
+}
+
 // String is what -version prints and what the binaries log at startup:
-// "website 1.0.0 (abc123def456)", or without the parenthesis when the revision
+// "website 1.0.5 (abc123def456)", or without the parenthesis when the revision
 // is unknown.
 func String(binary string) string {
 	s := fmt.Sprintf("%s %s", binary, Version())

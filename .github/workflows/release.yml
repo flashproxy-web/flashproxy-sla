@@ -1,0 +1,96 @@
+name: release
+
+# Pushing a tag v<MAJOR.MINOR.PATCH>[-prerelease] releases it: the tests run, both
+# .deb packages are built with that version (package.yml) and attached, with
+# SHA256SUMS, to the GitHub release of the tag. The release is created (notes
+# generated) if it does not exist yet; an existing one keeps its text and gets
+# the files (re-uploads replace them). workflow_dispatch re-runs it for a tag
+# that already exists.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: existing tag to (re)build and attach the packages to, e.g. v1.0.5
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - name: tag
+        id: tag
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          # Same rule as internal/version.Valid, with the v.
+          if ! printf '%s' "$TAG" | grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::tag '$TAG' is not v<MAJOR.MINOR.PATCH>[-prerelease]"
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ steps.tag.outputs.tag }}
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+
+      - name: vet
+        run: make vet
+
+      - name: test (-race)
+        run: make test-race
+
+  package:
+    needs: check
+    uses: ./.github/workflows/package.yml
+    with:
+      ref: refs/tags/${{ needs.check.outputs.tag }}
+      version: ${{ needs.check.outputs.version }}
+
+  publish:
+    needs: [check, package]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # create the release, upload its files
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: debs
+          path: out
+
+      - name: attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.check.outputs.tag }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          set -eu
+          ls -l out
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            pre=
+            case "$VERSION" in *-*) pre=--prerelease ;; esac
+            gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes $pre
+          fi
+          gh release upload "$TAG" out/*.deb out/SHA256SUMS --clobber

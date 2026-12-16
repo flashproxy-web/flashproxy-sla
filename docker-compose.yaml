@@ -24,13 +24,13 @@ services:
       retries: 30
 
   origin:
-    build: .
+    build: { context: ., args: { VERSION: "${VERSION:-0.0.0-dev}" } }
     command: ["/app/origin", "-addr=:8080"]
     # bound to localhost: a demo origin should not be world-reachable.
     ports: ["127.0.0.1:8081:8080"]
 
   website:
-    build: .
+    build: { context: ., args: { VERSION: "${VERSION:-0.0.0-dev}" } }
     command: ["/app/website", "-config=/app/config/website.json"]
     depends_on:
       clickhouse: { condition: service_healthy }
@@ -41,7 +41,7 @@ services:
     ports: ["127.0.0.1:8080:8080"]
 
   worker:
-    build: .
+    build: { context: ., args: { VERSION: "${VERSION:-0.0.0-dev}" } }
     command: ["/app/worker", "-config=/app/config/worker.json"]
     depends_on:
       clickhouse: { condition: service_healthy }

@@ -101,7 +101,7 @@ func TestPageChrome(t *testing.T) {
 			header, footer := headers[0], footers[0]
 
 			// Footer: the same bytes on every page, with the three links (the last
-			// one is the release of the running version).
+			// one is the source of the running version: its release, or its commit).
 			if firstFooter == "" {
 				firstFooter = footer
 			}
@@ -114,7 +114,7 @@ func TestPageChrome(t *testing.T) {
 			for _, link := range []string{
 				`<a href="/sla" class="plain">100% Uptime SLA</a>`,
 				`<a href="https://github.com/flashproxy-web/flashproxy-sla">source</a>`,
-				`<a href="https://github.com/flashproxy-web/flashproxy-sla/releases/tag/v` + version.Version() + `" class="plain">v` + version.Version() + `</a>`,
+				`<a href="` + version.SourceURL() + `" class="plain">v` + version.Version() + `</a>`,
 			} {
 				if !strings.Contains(footer, link) {
 					t.Errorf("footer lacks %s", link)
