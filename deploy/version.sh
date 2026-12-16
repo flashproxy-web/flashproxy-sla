@@ -5,7 +5,7 @@
 #
 #   tagged commit v1.0.5          -> 1.0.5
 #   3 commits after it            -> 1.0.5-3-gabc1234
-#   uncommitted changes           -> ...-dirty
+#   uncommitted or untracked files -> ...-dirty
 #   no tag / no git               -> 0.0.0-<sha12>[-dirty] / 0.0.0-dev
 #
 # Several tags on HEAD (v1.1.0-rc.1, then v1.1.0 on the same commit): the highest
@@ -15,8 +15,10 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 g() { git -C "$repo" "$@"; }
 g rev-parse --git-dir >/dev/null 2>&1 || { echo 0.0.0-dev; exit 0; }
 
+# Modified, staged or untracked (not ignored) files: the same rule as Go's
+# vcs.modified, so the version and the revision agree on -dirty.
 dirty=
-g diff --quiet HEAD -- 2>/dev/null || dirty=-dirty
+[[ -z $(g status --porcelain --untracked-files=normal 2>/dev/null) ]] || dirty=-dirty
 # highest <commit>: the highest v* tag on the commit, pre-releases below their release.
 highest() { g -c versionsort.suffix=- tag --points-at "$1" --list 'v[0-9]*' --sort=-v:refname | head -n1; }
 
