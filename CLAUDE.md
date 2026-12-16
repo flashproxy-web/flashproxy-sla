@@ -137,7 +137,13 @@ Three binaries, strictly separated by what they touch:
   splits a batch), because the public profile's `max_result_rows` = 1M is below one stream's
   `probe_raw` size; don't raise that cap, keep paging. Each stream's ledger is read first and
   fixes the head; rows are read only up to it, so batches written during a run are skipped,
-  not failed. Any read error or inconsistent page fails the run. Checkpoints are read
+  not failed. Each row page is also bounded above (`ledgerBound`): it ends at the seq where
+  the ledger's `row_count`s from its start reach `-chunk-rows`, so ClickHouse reads only that
+  seq range through `probe_raw`'s `idx_seq` (migration `006`) instead of sorting the rest of
+  the stream (unbounded pages took over the public profile's 5 s `max_execution_time` at ~25M
+  rows, IT-12). The bound only narrows queries: pages still tile every seq from 0 to the head,
+  so a wrong `row_count` changes the number of pages, never the rows read or the verdict.
+  Any read error or inconsistent page (including a row past its page's bound) fails the run. Checkpoints are read
   **before** the ledgers and anchor them: every checkpoint must name an entry this run read
   and verified (the ledger has no TTL), so a ledger read short below the newest checkpoint
   fails the run, as does a listed stream with no entries; with `-pubkey`, an empty checkpoint
