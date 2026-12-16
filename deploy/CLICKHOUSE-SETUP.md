@@ -380,6 +380,8 @@ exist for upgrading a database created by an older version:
 | `002-add-incident-statements.sql` | `sla.incident_statements` + narrow writer | Additive, online |
 | `003-events-dedup-window.sql` | insert dedup window on `sla.events` | Setting only, online; run before deploying the sealed-batch worker |
 | `004-wipe-and-partition-by-month.sql` | monthly `PARTITION BY` on `probe_raw`, `events`, `probe_1m` | **Destructive, one-time** (live box, 2026-12-07): drops every measurement table. Never part of an upgrade; stop at 003. Refuses to run once `probe_raw` is partitioned |
+| `005-reader-memory-caps.sql` | 1 GB per query / 1.5 GB per user on `sla_public` and `sla_website` | Profile change only, online (IT-176) |
+| `006-probe-raw-seq-index.sql` | minmax skip index `idx_seq` on `probe_raw.seq` | Online; `MATERIALIZE INDEX` is a mutation over existing parts (reads `seq` only). Lets `cmd/verify`'s seq pages skip granules instead of reading the whole table (IT-12) |
 
 **Always migrate before deploying new binaries.** A current worker reads `sla.ledger` and
 writes `stream`/`seq` at startup, so it crash-loops against an un-migrated schema. Old

@@ -416,7 +416,7 @@ not cached; the ClickHouse hostname must never be). It caches by the origin head
 `schema/clickhouse.sql` creates `sla.probe_raw` + `sla.events` (both UTC, **400-day TTL**,
 carrying `stream`/`seq`), the append-only **`sla.ledger`** + **`sla.ledger_checkpoints`**, and
 the `probe_1m` rollup. probe_raw/ledger/events set `non_replicated_deduplication_window` so retried
-inserts are idempotent (events: migration `003`). `schema/roles.sql` creates `sla_reader` (SELECT) and `sla_writer`
+inserts are idempotent (events: migration `003`). `probe_raw` carries a minmax skip index on `seq` (`idx_seq`, migration `006`, IT-12): its sort key holds neither `stream` nor `seq`, so without it each `cmd/verify` page read the whole table and broke the public profile's 5 s `max_execution_time`. `schema/roles.sql` creates `sla_reader` (SELECT) and `sla_writer`
 (SELECT+INSERT); the **public** user is published (resource-capped on every axis) so anyone
 can reproduce the page, the **website** user renders, the **worker**
 user writes. The read/write split is the mechanism that makes the data trustworthy — keep it.
