@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"testing"
@@ -19,11 +20,11 @@ import (
 // ---- pager ----
 
 // tiesPage implements the fetchFunc contract over an in-memory seq-sorted slice:
-// seq >= from, ORDER BY seq, LIMIT limit WITH TIES.
-func tiesPage(all []seqRow, from uint64, limit int) []seqRow {
+// from <= seq <= to, ORDER BY seq, LIMIT limit WITH TIES.
+func tiesPage(all []seqRow, from, to uint64, limit int) []seqRow {
 	var out []seqRow
 	for _, r := range all {
-		if r.Seq < from {
+		if r.Seq < from || r.Seq > to {
 			continue
 		}
 		if len(out) >= limit && r.Seq != out[limit-1].Seq {
@@ -63,9 +64,9 @@ func TestPagerWholeBatches(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			all := rowsOfSizes(tc.sizes...)
-			p := newPager(func(_ context.Context, from uint64, limit int) ([]seqRow, error) {
-				return tiesPage(all, from, limit), nil
-			}, func(r seqRow) uint64 { return r.Seq }, tc.limit)
+			p := newPager(func(_ context.Context, from, to uint64, limit int) ([]seqRow, error) {
+				return tiesPage(all, from, to, limit), nil
+			}, nil, func(r seqRow) uint64 { return r.Seq }, tc.limit)
 			var got [][]uint64
 			total := 0
 			for {
@@ -110,8 +111,8 @@ func TestPagerRejectsInconsistentPages(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			p := newPager(func(context.Context, uint64, int) ([]seqRow, error) { return tc.page, tc.err },
-				func(r seqRow) uint64 { return r.Seq }, tc.limit)
+			p := newPager(func(context.Context, uint64, uint64, int) ([]seqRow, error) { return tc.page, tc.err },
+				nil, func(r seqRow) uint64 { return r.Seq }, tc.limit)
 			if _, err := p.next(context.Background()); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err = %v, want it to contain %q", err, tc.want)
 			}
@@ -119,13 +120,13 @@ func TestPagerRejectsInconsistentPages(t *testing.T) {
 	}
 	// A page that goes back below the requested from is rejected too.
 	calls := 0
-	p := newPager(func(_ context.Context, from uint64, _ int) ([]seqRow, error) {
+	p := newPager(func(_ context.Context, from, _ uint64, _ int) ([]seqRow, error) {
 		calls++
 		if calls == 1 {
 			return []seqRow{{Seq: 1}, {Seq: 2}}, nil
 		}
 		return []seqRow{{Seq: 2}}, nil // from is 3 here
-	}, func(r seqRow) uint64 { return r.Seq }, 2)
+	}, nil, func(r seqRow) uint64 { return r.Seq }, 2)
 	if _, err := p.next(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -143,6 +144,7 @@ type fakeSource struct {
 	calls   int // rowPage calls
 	failAt  int // rowPage call number that errors (0 = never)
 	ignHead bool
+	windows [][2]uint64 // [from, to] of every rowPage call
 }
 
 func (f *fakeSource) streams(context.Context) ([]string, error) {
@@ -168,18 +170,16 @@ func (f *fakeSource) ledgerPage(_ context.Context, stream string, from uint64, l
 	return out, nil
 }
 
-func (f *fakeSource) rowPage(_ context.Context, stream string, from, head uint64, limit int) ([]seqRow, error) {
+func (f *fakeSource) rowPage(_ context.Context, stream string, from, to uint64, limit int) ([]seqRow, error) {
 	f.calls++
+	f.windows = append(f.windows, [2]uint64{from, to})
 	if f.calls == f.failAt {
 		return nil, errors.New("unexpected EOF")
 	}
-	var in []seqRow
-	for _, r := range f.rows[stream] {
-		if r.Seq <= head || f.ignHead {
-			in = append(in, r)
-		}
+	if f.ignHead {
+		to = math.MaxUint64
 	}
-	return tiesPage(in, from, limit), nil
+	return tiesPage(f.rows[stream], from, to, limit), nil
 }
 
 func (f *fakeSource) checkpoints(context.Context) ([]ledger.Checkpoint, error) { return f.cps, nil }
@@ -369,5 +369,149 @@ func TestVerifyFailsClosedOnReadErrors(t *testing.T) {
 				t.Fatalf("err = %q, want it to contain %q", got.err, tc.want)
 			}
 		})
+	}
+}
+
+// ---- page bounds ----
+
+func TestPagerBoundedWindows(t *testing.T) {
+	// Seq 1..6 with 2 rows each; bounds of two seqs per page, the last one final.
+	all := rowsOfSizes(2, 2, 2, 2, 2, 2)
+	cases := []struct {
+		name  string
+		limit int
+		rows  []seqRow
+		want  [][]uint64
+	}{
+		{"window smaller than the limit", 100, all, [][]uint64{{1, 2}, {3, 4}, {5, 6}}},
+		{"limit splits a window on whole seqs", 2, all, [][]uint64{{1}, {2}, {3}, {4}, {5}, {6}}},
+		{"empty window in the middle is skipped", 100,
+			append(append([]seqRow{}, all[:4]...), all[8:]...), [][]uint64{{1, 2}, {5, 6}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var asked [][2]uint64
+			p := newPager(func(_ context.Context, from, to uint64, limit int) ([]seqRow, error) {
+				asked = append(asked, [2]uint64{from, to})
+				return tiesPage(tc.rows, from, to, limit), nil
+			}, func(from uint64) (uint64, bool) {
+				to := from + from%2 // pages start at odd seqs: 1-2, 3-4, 5-6
+				return to, to >= 6
+			}, func(r seqRow) uint64 { return r.Seq }, tc.limit)
+			var got [][]uint64
+			for {
+				page, err := p.next(context.Background())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if page == nil {
+					break
+				}
+				var seqs []uint64
+				for _, r := range page {
+					if len(seqs) == 0 || seqs[len(seqs)-1] != r.Seq {
+						seqs = append(seqs, r.Seq)
+					}
+				}
+				got = append(got, seqs)
+			}
+			if fmt.Sprint(got) != fmt.Sprint(tc.want) {
+				t.Fatalf("pages = %v, want %v (asked %v)", got, tc.want, asked)
+			}
+			for _, w := range asked {
+				if w[1] > 6 || w[0] > w[1] {
+					t.Fatalf("bad window %v (asked %v)", w, asked)
+				}
+			}
+		})
+	}
+	// A page with a seq past its bound is rejected.
+	p := newPager(func(context.Context, uint64, uint64, int) ([]seqRow, error) {
+		return []seqRow{{Seq: 1}, {Seq: 3}}, nil
+	}, func(uint64) (uint64, bool) { return 2, false }, func(r seqRow) uint64 { return r.Seq }, 10)
+	if _, err := p.next(context.Background()); err == nil || !strings.Contains(err.Error(), "past its bound") {
+		t.Fatalf("err = %v, want past its bound", err)
+	}
+}
+
+func TestLedgerBound(t *testing.T) {
+	es := func(counts ...uint32) []ledger.Entry {
+		var out []ledger.Entry
+		for i, c := range counts {
+			out = append(out, ledger.Entry{Seq: uint64(i + 1), RowCount: c})
+		}
+		return out
+	}
+	type res struct {
+		to    uint64
+		final bool
+	}
+	cases := []struct {
+		name    string
+		entries []ledger.Entry
+		limit   int
+		from    uint64
+		want    res
+	}{
+		{"sums up to the limit", es(2, 2, 2, 2), 4, 1, res{2, false}},
+		{"one entry over the limit is its own page", es(2, 9, 2), 4, 2, res{2, false}},
+		{"the rest fits: head, final", es(2, 2, 2, 2), 100, 2, res{4, true}},
+		{"reaching the limit on the last entry is final", es(2, 2), 4, 1, res{2, true}},
+		{"from past the head", es(2, 2), 4, 9, res{2, true}},
+		{"empty ledger", nil, 4, 0, res{0, true}},
+		{"zero row counts never reach the limit", es(0, 0, 0), 1, 1, res{3, true}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			to, final := ledgerBound(tc.entries, tc.limit)(tc.from)
+			if (res{to, final}) != tc.want {
+				t.Fatalf("got (%d, %v), want %+v", to, final, tc.want)
+			}
+		})
+	}
+}
+
+// Every row read is bounded: windows tile [1, head] without gaps or overlap, and a
+// window spans more than one ledger entry only while the entries' counts stay
+// within -chunk-rows. A ledger that understates its counts changes the windows,
+// never the verdict.
+func TestVerifyRowWindows(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	sizes := []int{2, 3, 1, 4, 2, 2}
+	for _, chunk := range []int{1, 2, 3, 4, 7} {
+		f := fixture(t, priv, sizes...)
+		if got := runVerify(f, pub, chunk); got.err != "" {
+			t.Fatalf("chunk %d: %+v", chunk, got)
+		}
+		next := uint64(1)
+		for _, w := range f.windows {
+			if w[0] > next {
+				t.Fatalf("chunk %d: window %v leaves a gap after %d (%v)", chunk, w, next-1, f.windows)
+			}
+			if w[1] > uint64(len(sizes)) {
+				t.Fatalf("chunk %d: window %v past the head (%v)", chunk, w, f.windows)
+			}
+			sum := 0
+			for s := w[0]; s <= w[1]; s++ {
+				if s >= 1 {
+					sum += sizes[s-1]
+				}
+			}
+			if w[1] > w[0] && sum-sizes[w[1]-1] >= chunk {
+				t.Fatalf("chunk %d: window %v wider than needed (%v)", chunk, w, f.windows)
+			}
+			next = max(next, w[1]+1)
+		}
+		if next != uint64(len(sizes))+1 {
+			t.Fatalf("chunk %d: windows stop at %d (%v)", chunk, next-1, f.windows)
+		}
+	}
+	// Understated row counts in the ledger (a tampered entry) shrink or widen the
+	// windows; the run still reads every row and flags the entry.
+	f := fixture(t, priv, sizes...)
+	f.entries["s1"][3].RowCount = 0
+	got := runVerify(f, pub, 3)
+	if got.err == "" || !strings.Contains(got.out, "FAIL seq 4") {
+		t.Fatalf("understated row count not flagged: %+v", got)
 	}
 }

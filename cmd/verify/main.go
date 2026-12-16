@@ -14,6 +14,9 @@
 // Rows are read in seq-ordered pages of about -chunk-rows rows (default 200000):
 // the public profile caps a single result at 1M rows, and a stream holds more than
 // that. Pages end on whole batches (see pager.go), so chunking never changes a verdict.
+// Each row page is also bounded above by the seq where the ledger's row counts reach
+// -chunk-rows, so the server reads one page's seq range (probe_raw's seq index) and
+// not the rest of the stream: the public profile also stops a query at 5 s.
 package main
 
 import (
@@ -74,12 +77,12 @@ func main() {
 }
 
 // source is the verifier's read access to the published tables. Every paged
-// method follows the fetchFunc contract (seq >= from, ORDER BY seq, LIMIT WITH TIES).
+// method follows the fetchFunc contract (ORDER BY seq, LIMIT WITH TIES).
 type source interface {
 	streams(ctx context.Context) ([]string, error)
 	ledgerPage(ctx context.Context, stream string, from uint64, limit int) ([]ledger.Entry, error)
-	// rowPage returns canonical rows of stream with from <= seq <= head.
-	rowPage(ctx context.Context, stream string, from, head uint64, limit int) ([]seqRow, error)
+	// rowPage returns canonical rows of stream with from <= seq <= to.
+	rowPage(ctx context.Context, stream string, from, to uint64, limit int) ([]seqRow, error)
 	checkpoints(ctx context.Context) ([]ledger.Checkpoint, error)
 }
 
@@ -168,8 +171,8 @@ func (v *verifier) verifyStream(ctx context.Context, stream string) error {
 		v.problems++
 		v.printf("  [%s] FAIL: listed as a ledger stream but no entries were read\n", stream)
 	}
-	rows := newRowCursor(func(ctx context.Context, from uint64, limit int) ([]seqRow, error) {
-		page, err := v.src.rowPage(ctx, stream, from, head, limit)
+	rows := newRowCursor(func(ctx context.Context, from, to uint64, limit int) ([]seqRow, error) {
+		page, err := v.src.rowPage(ctx, stream, from, min(to, head), limit)
 		if err != nil {
 			return nil, err
 		}
@@ -179,7 +182,7 @@ func (v *verifier) verifyStream(ctx context.Context, stream string) error {
 			}
 		}
 		return page, nil
-	}, v.chunkRows)
+	}, ledgerBound(entries, v.chunkRows), v.chunkRows)
 	v.validated[stream] = map[uint64]string{}
 
 	prev := ledger.GenesisHash
@@ -292,9 +295,9 @@ func (v *verifier) verifyCheckpoints(rows []ledger.Checkpoint) {
 
 // ledgerEntries reads one stream's whole ledger (one small entry per batch) in pages.
 func (v *verifier) ledgerEntries(ctx context.Context, stream string) ([]ledger.Entry, error) {
-	p := newPager(func(ctx context.Context, from uint64, limit int) ([]ledger.Entry, error) {
-		return v.src.ledgerPage(ctx, stream, from, limit)
-	}, func(e ledger.Entry) uint64 { return e.Seq }, v.chunkRows)
+	p := newPager(func(ctx context.Context, from, _ uint64, limit int) ([]ledger.Entry, error) {
+		return v.src.ledgerPage(ctx, stream, from, limit) // sorted by (stream, seq): no bound needed
+	}, nil, func(e ledger.Entry) uint64 { return e.Seq }, v.chunkRows)
 	var out []ledger.Entry
 	for {
 		page, err := p.next(ctx)
@@ -334,12 +337,12 @@ func (s *chSource) ledgerPage(ctx context.Context, stream string, from uint64, l
 
 // rowPage reconstructs the canonical row strings directly from the public
 // columns — exactly as the worker hashed them — for one whole-batch page.
-func (s *chSource) rowPage(ctx context.Context, stream string, from, head uint64, limit int) ([]seqRow, error) {
+func (s *chSource) rowPage(ctx context.Context, stream string, from, to uint64, limit int) ([]seqRow, error) {
 	if stream == "events" {
 		rows, err := s.ch.QueryJSON(ctx, fmt.Sprintf(
 			`SELECT toInt64(toUnixTimestamp(ts)) AS ts, type, package, message, toUInt64(seq) AS seq
 			 FROM %s.events WHERE stream = 'events' AND seq >= %d AND seq <= %d
-			 ORDER BY seq LIMIT %d WITH TIES`, s.db, from, head, limit))
+			 ORDER BY seq LIMIT %d WITH TIES`, s.db, from, to, limit))
 		if err != nil {
 			return nil, err
 		}
@@ -362,7 +365,7 @@ func (s *chSource) rowPage(ctx context.Context, stream string, from, head uint64
 		   toUInt32(dial_ms) AS dial_ms, toUInt32(connect_ms) AS connect_ms, toUInt32(ttfb_ms) AS ttfb_ms,
 		   toUInt32(total_ms) AS total_ms, toUInt64(bytes) AS bytes, throughput_mbps, toUInt64(seq) AS seq
 		 FROM %s.probe_raw WHERE stream = '%s' AND seq >= %d AND seq <= %d
-		 ORDER BY seq LIMIT %d WITH TIES`, s.db, esc(stream), from, head, limit))
+		 ORDER BY seq LIMIT %d WITH TIES`, s.db, esc(stream), from, to, limit))
 	if err != nil {
 		return nil, err
 	}

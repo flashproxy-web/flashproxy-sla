@@ -39,7 +39,10 @@ CREATE TABLE IF NOT EXISTS sla.probe_raw
     bytes           UInt64,
     throughput_mbps Float32,
     stream          LowCardinality(String) DEFAULT '',
-    seq             UInt64 DEFAULT 0
+    seq             UInt64 DEFAULT 0,
+    -- cmd/verify pages a stream by seq; the sort key does not hold seq, so without
+    -- this index every page reads the whole table (migration 006, IT-12).
+    INDEX idx_seq seq TYPE minmax GRANULARITY 1
 )
 ENGINE = MergeTree
 PARTITION BY toYYYYMM(ts)
