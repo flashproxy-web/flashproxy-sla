@@ -38,9 +38,12 @@ func TestIsRelease(t *testing.T) {
 		"1.0.5-dirty":                               false, // tagged commit, modified tree
 		"1.0.6-0.20261216120000-abcdef123456":       false, // Go pseudo-version
 		"1.0.6-0.20261216120000-abcdef123456+dirty": false,
-		Unknown:  false,
-		"v1.0.5": false,
-		"":       false,
+		"0.0.0-abcdef123456":                        false, // deploy/version.sh, no tag
+		"0.0.0-abcdef123456-dirty":                  false,
+		"0.0.0-20261216120000-abcdef123456":         false, // Go pseudo-version, no tag
+		Unknown:                                     false,
+		"v1.0.5":                                    false,
+		"":                                          false,
 	} {
 		if got := IsRelease(v); got != want {
 			t.Errorf("IsRelease(%q) = %v, want %v", v, got, want)

@@ -35,9 +35,10 @@ const Unknown = "0.0.0-dev"
 var semverRe = regexp.MustCompile(`^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?$`)
 
 // untaggedRe matches what a build of an untagged or modified tree carries:
-// git describe's "-<n>-g<sha>" and "-dirty", and Go's pseudo-version
-// "-0.<yyyymmddhhmmss>-<sha12>".
-var untaggedRe = regexp.MustCompile(`(-\d+-g[0-9a-f]{4,}(-dirty)?|-dirty|\.\d{14}-[0-9a-f]{12})$`)
+// git describe's "-<n>-g<sha>" and "-dirty", deploy/version.sh's no-tag
+// "0.0.0-<sha12>", and Go's pseudo-versions "-0.<yyyymmddhhmmss>-<sha12>"
+// (after a tag) and "0.0.0-<yyyymmddhhmmss>-<sha12>" (no tag).
+var untaggedRe = regexp.MustCompile(`(-\d+-g[0-9a-f]{4,}(-dirty)?|-dirty|[-.]\d{14}-[0-9a-f]{12}|^0\.0\.0-[0-9a-f]{7,})$`)
 
 // Version is the version the binary was built as, for example "1.0.5".
 func Version() string { return resolve(version, mainVersion()) }

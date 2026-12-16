@@ -6,13 +6,30 @@
 #   tagged commit v1.0.5          -> 1.0.5
 #   3 commits after it            -> 1.0.5-3-gabc1234
 #   uncommitted changes           -> ...-dirty
-#   no tag / no git               -> 0.0.0-<sha12> / 0.0.0-dev
+#   no tag / no git               -> 0.0.0-<sha12>[-dirty] / 0.0.0-dev
+#
+# Several tags on HEAD (v1.1.0-rc.1, then v1.1.0 on the same commit): the highest
+# wins, a release above its pre-releases (git describe would pick by tag type/date).
 set -euo pipefail
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-if v=$(git -C "$repo" describe --tags --match 'v[0-9]*' --dirty 2>/dev/null); then
-  echo "${v#v}"
-elif r=$(git -C "$repo" rev-parse --short=12 HEAD 2>/dev/null); then
-  echo "0.0.0-$r"
+g() { git -C "$repo" "$@"; }
+g rev-parse --git-dir >/dev/null 2>&1 || { echo 0.0.0-dev; exit 0; }
+
+dirty=
+g diff --quiet HEAD -- 2>/dev/null || dirty=-dirty
+# highest <commit>: the highest v* tag on the commit, pre-releases below their release.
+highest() { g -c versionsort.suffix=- tag --points-at "$1" --list 'v[0-9]*' --sort=-v:refname | head -n1; }
+
+if d=$(g describe --tags --match 'v[0-9]*' --long 2>/dev/null); then
+  # <tag>-<n>-g<sha>: the nearest tagged commit, n commits back. Its highest tag
+  # names the base (describe picks among a commit's tags by type and date).
+  n=${d%-g*}; n=${n##*-}
+  base=$(highest "$(g rev-parse "${d%-*-g*}^{commit}")")
+  if [[ $n == 0 ]]; then
+    echo "${base#v}$dirty"
+  else
+    echo "${base#v}-$n-g$(g rev-parse --short HEAD)$dirty"
+  fi
 else
-  echo 0.0.0-dev
+  echo "0.0.0-$(g rev-parse --short=12 HEAD)$dirty"
 fi

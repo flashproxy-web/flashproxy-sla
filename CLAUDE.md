@@ -485,8 +485,10 @@ and website users read statements with no grant change.
 ## Versioning
 
 - **The version comes from the git tag and is set by the build; there is no `VERSION` file.**
-  `deploy/version.sh` is the one source: `1.0.5` on a commit tagged `v1.0.5`, `git describe`
-  otherwise (`1.0.5-3-gabc1234`, `-dirty` for a modified tree; `0.0.0-<sha>` without tags). Every
+  `deploy/version.sh` is the one source: `1.0.5` on a commit tagged `v1.0.5` (with several tags on
+  the commit the highest, a release above its `-rc`), `git describe` otherwise (`1.0.5-3-gabc1234`,
+  `-dirty` for a modified tree; `0.0.0-<sha>` without tags). `release.yml` builds the tag's own
+  version, after checking the tag names the checked-out commit. Every
   build path passes it as `-ldflags "-X github.com/flashproxy/flashproxy-status/internal/version.version=<v>"`:
   the Makefile (`VERSION ?=`, override `make build VERSION=x`; `make version` prints it),
   `deploy/build-deb.sh` (`-v`, same value for the packages and their binaries), the

@@ -177,12 +177,13 @@ password hashes) — see `deploy/clickhouse-deploy-prompt.md`.
 ## Quick start
 
 ```bash
-# ClickHouse + origin + website (no real proxy needed):
-docker compose up --build
+# ClickHouse + origin + website (no real proxy needed). make passes the version
+# (deploy/version.sh) to the image build, which has no .git to read the tag from:
+make up
 # open http://localhost:8080  (renders; shows "no data" until a worker runs)
 
 # Add a worker against your own proxy to see live numbers:
-ISP_PROXY_URL='http://USER:PASS@HOST:30' docker compose --profile demo up --build
+ISP_PROXY_URL='http://USER:PASS@HOST:30' make demo
 ```
 
 ## Configuration
