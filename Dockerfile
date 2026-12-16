@@ -4,11 +4,16 @@
 FROM --platform=$BUILDPLATFORM golang:1.25 AS build
 ARG TARGETOS
 ARG TARGETARCH
+# The version the binaries carry (internal/version). .git is not in the build
+# context, so it is passed in: `make up` sets it from deploy/version.sh.
+ARG VERSION=0.0.0-dev
 WORKDIR /src
 COPY . .
-RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -o /out/origin  ./cmd/origin  && \
-    CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -o /out/worker  ./cmd/worker  && \
-    CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -o /out/website ./cmd/website
+RUN for b in origin worker website; do \
+      CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath \
+        -ldflags "-X github.com/flashproxy/flashproxy-status/internal/version.version=${VERSION}" \
+        -o /out/$b ./cmd/$b || exit 1; \
+    done
 
 # :nonroot runs as uid 65532 (no shell, no package manager, no ping binary needed —
 # the worker measures network RTT via a stdlib TCP dial, not ICMP). For

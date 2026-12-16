@@ -77,3 +77,8 @@ jobs:
         with:
           name: escape-analysis-go-${{ matrix.go }}
           path: escape.txt
+
+  # Both .deb packages, built and version-checked as release.yml does on a tag
+  # (artifact "debs", with the git describe version).
+  package:
+    uses: ./.github/workflows/package.yml
