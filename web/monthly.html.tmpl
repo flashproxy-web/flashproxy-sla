@@ -33,11 +33,11 @@
       </div>
     </details>
 
-    <div class="legend wk-legend" aria-label="Block colours">
-      <span><i class="s-dn"></i>down</span>
-      <span><i class="s-deg"></i>degraded</span>
-      <span><i class="s-op"></i>operational</span>
-      <span><i class="s-nd"></i>no data</span>
+    <div class="legend" aria-label="Status colours">
+      <span><i class="sq" data-status="operational"></i> operational</span>
+      <span><i class="sq" data-status="degraded"></i> degraded</span>
+      <span><i class="sq" data-status="down"></i> down</span>
+      <span><i class="sq" data-status="no_data"></i> no data</span>
     </div>
 
     {{if .Rows}}
