@@ -726,23 +726,47 @@ func TestMonthOpenEnd(t *testing.T) {
 }
 
 // A running month lists its newest monthlyMaxEvents incidents; the note says how
-// many of how many are shown, and points at /incidents only while the month
-// overlaps its window.
+// many of how many are shown, points at /incidents only while the month overlaps
+// its window, and calls it the full list only while that window holds the whole
+// month.
 func TestMonthlyIncidentNoteCapped(t *testing.T) {
 	s := monthServer(t, time.Now)
 	d := &weeklyData{Events: make([]weeklyEvent, monthlyMaxEvents), EventsTotal: 51, OverallHasData: true}
 	for _, c := range []struct {
-		in   bool
-		want string
+		in, cover bool
+		want      string
 	}{
-		{true, `<p class="inc-note">Showing the newest 20 of 51 incidents in December 2026. Full list: <a href="/incidents">past incidents</a>.</p>`},
-		{false, `<p class="inc-note">Showing the newest 20 of 51 incidents in December 2026.</p>`},
+		{true, true, `<p class="inc-note">Showing the newest 20 of 51 incidents in December 2026. Full list: <a href="/incidents">past incidents</a>.</p>`},
+		{true, false, `<p class="inc-note">Showing the newest 20 of 51 incidents in December 2026. Last 30 days: <a href="/incidents">past incidents</a>.</p>`},
+		{false, false, `<p class="inc-note">Showing the newest 20 of 51 incidents in December 2026.</p>`},
 	} {
-		v := monthlyView{weeklyData: d, Title: "December 2026", InIncidents: c.in}
+		v := monthlyView{weeklyData: d, Title: "December 2026", InIncidents: c.in, IncidentsCover: c.cover}
 		w := httptest.NewRecorder()
 		renderHTML(w, s.monthlyTmpl, v, weeklyCacheControl, "monthly")
 		if body := w.Body.String(); w.Code != http.StatusOK || !strings.Contains(body, c.want) {
-			t.Errorf("InIncidents %v: %d, lacks %s", c.in, w.Code, c.want)
+			t.Errorf("InIncidents %v, IncidentsCover %v: %d, lacks %s", c.in, c.cover, w.Code, c.want)
+		}
+	}
+}
+
+// /incidents covers the last 30 days, a 31-day month does not fit: the monthly
+// page stops calling it the full list an hour (its cache lifetime) before the
+// month's start leaves that window.
+func TestIncidentsCover(t *testing.T) {
+	dec := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	feb := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		start, now time.Time
+		want       bool
+	}{
+		{dec, time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC), true},
+		{dec, time.Date(2026, 12, 30, 23, 0, 0, 0, time.UTC), true},  // start + 30 d - 1 h: last covered render
+		{dec, time.Date(2026, 12, 30, 23, 0, 1, 0, time.UTC), false}, // a cached copy would outlive the window
+		{dec, time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC), false},
+		{feb, time.Date(2026, 2, 28, 23, 59, 0, 0, time.UTC), true}, // a 28-day month always fits
+	} {
+		if got := incidentsCover(c.start, c.now); got != c.want {
+			t.Errorf("start %s, now %s: %v, want %v", c.start.Format(time.DateOnly), c.now.Format(time.DateTime), got, c.want)
 		}
 	}
 }

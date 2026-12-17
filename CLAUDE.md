@@ -353,7 +353,9 @@ not cached; the ClickHouse hostname must never be). It caches by the origin head
   pooled "All products" percentage is shown (on `/weekly` neither). A running month lists its newest
   20 events and points at `/incidents` for the rest; an ended month lists every event (it is that
   month's record and may lie outside `/incidents`' 30 days); the page links to `/incidents` only while
-  the month overlaps those 30 days (`InIncidents`). An event reaching the newest minute reads "ongoing at data end"
+  the month overlaps those 30 days (`InIncidents`), and calls it the "Full list" only while those 30
+  days still hold the whole month for the page's cache lifetime (`IncidentsCover`, `incidentsCover`:
+  false from the last day of a 31-day month, an hour early), else "Last 30 days". An event reaching the newest minute reads "ongoing at data end"
   while the month runs and "<month end> UTC (month end)" once it ended (`monthOpenEnd`). The formula is also published in
   `/api/meta` (`availability`, next to `slo`).
   Minutes come from `slo.RollupPackagesRange` (same classification, DegradedForMin warm-up minutes

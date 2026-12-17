@@ -77,7 +77,7 @@
       </div>
       {{end}}
     </section>
-    <p class="inc-note">{{if .EventsMore}}Showing the newest {{len .Events}} of {{.EventsTotal}} incidents in {{.Title}}.{{if .InIncidents}} Full list: <a href="/incidents">past incidents</a>.{{end}}{{else}}{{.EventsTotal}} incident{{if ne .EventsTotal 1}}s{{end}} in {{.Title}}.{{end}}</p>
+    <p class="inc-note">{{if .EventsMore}}Showing the newest {{len .Events}} of {{.EventsTotal}} incidents in {{.Title}}.{{if .InIncidents}}{{if .IncidentsCover}} Full list:{{else}} Last 30 days:{{end}} <a href="/incidents">past incidents</a>.{{end}}{{else}}{{.EventsTotal}} incident{{if ne .EventsTotal 1}}s{{end}} in {{.Title}}.{{end}}</p>
     {{else if .OverallHasData}}
     <div class="banner" data-status="operational">
       <span class="dot"></span>

@@ -208,6 +208,21 @@ type monthlyView struct {
 	// InIncidents: the month overlaps /incidents' window (the last 30 days), so
 	// the page may point there for events and statements.
 	InIncidents bool
+	// IncidentsCover: /incidents holds the whole month, so a capped list may call
+	// it the full list. False from the last day of a 31-day month on, and on that
+	// day already monthlyPageMaxAge early: a copy cached at render time must not
+	// still say "full list" once the month's start has left the window.
+	IncidentsCover bool
+}
+
+// monthlyPageMaxAge is the longest a running month's page may be served from a
+// cache (weeklyCacheControl, max-age=3600).
+const monthlyPageMaxAge = time.Hour
+
+// incidentsCover reports whether /incidents' window still holds the month that
+// starts at start for as long as a page rendered at now may be served.
+func incidentsCover(start, now time.Time) bool {
+	return !start.Before(now.Add(monthlyPageMaxAge - incidentsWindowMin*time.Minute))
 }
 
 // handleMonthlyRedirect serves /monthly: a 302 to the current month, no-cache (it
@@ -280,9 +295,10 @@ func (s *server) handleMonthly(w http.ResponseWriter, r *http.Request) {
 
 		DegradedForMin: degradedForMin(s.cfg),
 
-		TotalMin:    int((start.AddDate(0, 1, 0).Unix() - start.Unix()) / 60),
-		InIncidents: start.AddDate(0, 1, 0).After(now.Add(-incidentsWindowMin * time.Minute)),
-		FinalAt:     time.Unix(d.MonthFinalAt, 0).UTC().Format(weeklyTimeFmt),
+		TotalMin:       int((start.AddDate(0, 1, 0).Unix() - start.Unix()) / 60),
+		InIncidents:    start.AddDate(0, 1, 0).After(now.Add(-incidentsWindowMin * time.Minute)),
+		IncidentsCover: incidentsCover(start, now),
+		FinalAt:        time.Unix(d.MonthFinalAt, 0).UTC().Format(weeklyTimeFmt),
 	}
 	if !start.Before(lo) {
 		v.Months, v.PrevPath, v.NextPath = monthNav(start, lo, cur)
