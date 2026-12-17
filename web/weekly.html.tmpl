@@ -22,17 +22,6 @@
     {{template "header" .}}
 
     {{if .Stale}}<p class="lead"><strong>Refresh is failing; showing the last good data.</strong></p>{{end}}
-    <details class="more lead-more" id="how-to-read">
-      <summary>Last 7 days, 2-hour blocks&hellip;</summary>
-      <div class="more-body">
-        <p>Data as of {{.AsOf}}{{if .WindowEnd}} (window ends {{.WindowEnd}}){{end}}.</p>
-        <p>Every product over the last 7 days, one block per 2 hours. A product is <strong>Down</strong> only when every vantage point fails the same minute, and <strong>Degraded</strong> when its best-vantage average response time stays above the product's threshold for {{.DegradedForMin}} consecutive minutes.</p>
-        <p>The figure beside each product is its SLA <strong>Monthly Availability</strong> for <a href="{{.MonthPath}}" class="plain">{{.MonthTitle}}</a> as it stands: (Total minutes &minus; Impact minutes) &divide; every minute of the month, a minute without data counting as available, rounded down; the same figure as on the status page and the monthly page.{{if .MonthAsOf}} Month data as of {{.MonthAsOf}}.{{end}}</p>
-        <p>One block = 2 hours; segment heights = minutes in each state; grey = minutes without data.</p>
-        <p>This page is rebuilt every 5 minutes and may be cached for up to an hour, so it can be about 65 minutes behind. Incidents here are cut at the edges of the 7-day window and can differ at those edges from <a href="/incidents">past incidents</a>, which covers 30 days and carries the official statements.</p>
-      </div>
-    </details>
-
     <div class="legend" aria-label="Status colours">
       <span><i class="sq" data-status="operational"></i> operational</span>
       <span><i class="sq" data-status="degraded"></i> degraded</span>
@@ -57,6 +46,19 @@
       {{end}}
     </section>
     {{end}}
+
+    <div class="more-row">
+      <details class="more" id="how-to-read">
+        <summary>Last 7 days, 2-hour blocks&hellip;</summary>
+        <div class="more-body">
+          <p>Data as of {{.AsOf}}{{if .WindowEnd}} (window ends {{.WindowEnd}}){{end}}.</p>
+          <p>Every product over the last 7 days, one block per 2 hours. A product is <strong>Down</strong> only when every vantage point fails the same minute, and <strong>Degraded</strong> when its best-vantage average response time stays above the product's threshold for {{.DegradedForMin}} consecutive minutes.</p>
+          <p>The figure beside each product is its SLA <strong>Monthly Availability</strong> for <a href="{{.MonthPath}}" class="plain">{{.MonthTitle}}</a> as it stands: (Total minutes &minus; Impact minutes) &divide; every minute of the month, a minute without data counting as available, rounded down; the same figure as on the status page and the monthly page.{{if .MonthAsOf}} Month data as of {{.MonthAsOf}}.{{end}}</p>
+          <p>One block = 2 hours; segment heights = minutes in each state; grey = minutes without data.</p>
+          <p>This page is rebuilt every 5 minutes and may be cached for up to an hour, so it can be about 65 minutes behind. Incidents here are cut at the edges of the 7-day window and can differ at those edges from <a href="/incidents">past incidents</a>, which covers 30 days and carries the official statements.</p>
+        </div>
+      </details>
+    </div>
 
     {{if .Events}}
     <section class="incidents">

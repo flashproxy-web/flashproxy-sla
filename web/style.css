@@ -389,7 +389,7 @@ sup.fn a:hover { color: var(--ink); }
 /* Collapsed explanations (details.more): the help text stays in the page, for
    readers who want it, search engines and screen readers, but is closed by default
    so the data comes first. The summary is a bracket toggle like the header links. */
-details.more { margin: 14px 0 0; }
+details.more { margin: 0; }
 details.more > summary {
   display: inline-block; cursor: pointer; list-style: none; user-select: none;
   color: var(--muted); font-size: 12px;
@@ -407,13 +407,23 @@ details.more > summary:focus-visible { outline: 2px solid var(--ink); outline-of
 .more-body .keys { margin: 6px 0; }
 .more-body .about, .more-body .faq { margin-top: 0; border-top: none; padding-top: 0; }
 .more-body .metrics { margin-top: 8px; }
-/* a row of toggles under the cards on the status page */
-.more-row { display: flex; flex-wrap: wrap; gap: 0 18px; align-items: flex-start; }
+/* The fold row: every page's toggles sit in one .more-row, between the main data
+   and what follows it (status page: under the cards; package page: card / chart;
+   weekly and monthly: bars / incidents, with the month selector on /monthly;
+   incidents: above the filter). The row alone sets the spacing, the same above and
+   below; nothing inside it has a margin. An open toggle takes the full width. */
+.more-row {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px;
+  margin: 14px 2px;
+}
 .more-row details.more { flex: 0 1 auto; }
 .more-row details.more[open] { flex-basis: 100%; }
-/* one short status line where a page used to have its intro */
+.more-row .mnav { margin: 0; flex: 0 1 auto; min-width: 0; }
+/* the row's bottom gap replaces the top margin of what follows (vertical margins
+   collapse, so only the ones larger than the row's need this) */
+.more-row + .metrics, .more-row + .banner { margin-top: 0; }
+/* with no intro above it, the legend keeps its distance from the header */
+.head + .legend, .lead + .legend { margin-top: 16px; }
+/* the stale warning, the one line weekly and monthly keep above the data */
 .lead { margin: 16px 2px 0; color: var(--muted); font-size: 12px; }
 .lead strong { color: var(--ink); }
-/* the page's one-line description is itself the toggle (weekly, monthly); it keeps
-   the [+]/[−] of every toggle, the trailing ellipsis says the line goes on */
-details.lead-more { margin: 16px 2px 4px; }

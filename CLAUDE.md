@@ -211,10 +211,14 @@ Shared `internal/` packages:
 
 **Help text is collapsed (2026-12-17, `feat/quiet-pages`).** On `/`, `/<package>`, `/weekly`, `/monthly`
 and `/incidents` the explanations sit in closed `<details class="more">` blocks (`[+]` toggles, styles at
-the end of `style.css`), so the data comes first; the text stays in the HTML. On `/weekly` and `/monthly`
-the toggle's summary is the page's one-line description ending in "…" (`details.lead-more`); the data
-time ("Data as of", the same refresh as the header's "updated") and final/not final are inside it. Only
-the stale warning ("Refresh is failing") stays visible, as `p.lead`. `/sla` is the exception: its text is
+the end of `style.css`), so the data comes first; the text stays in the HTML. Each page has one fold row
+(`div.more-row`), which alone sets the spacing (same gap above and below), placed between the main data
+and what follows: `/` under the cards, `/<package>` between card and chart, `/weekly` and `/monthly`
+between the bars and the incident list (on `/monthly` with the month selector `nav.mnav` in the same
+row), `/incidents` above the filter. On `/weekly` and `/monthly` the toggle's summary is the page's
+one-line description ending in "…"; the data time ("Data as of", the same refresh as the header's
+"updated") and final/not final are inside it. Only the stale warning ("Refresh is failing") stays
+visible above the data, as `p.lead`. `/sla` is the exception: its text is
 the content and stays open. New help text goes into the page's `details.more`, not above the data.
 
 Origin: the site listens on `127.0.0.1:8080` (`sla-website`). Public host: the site's public
@@ -334,8 +338,8 @@ not cached; the ClickHouse hostname must never be). It caches by the origin head
   404 `no-store`; while the first month is not known yet (start, failing check) a month within the
   retention answers 503 instead. The URL names the month, so a page never changes meaning when the
   month turns; `/monthly` (the header link; a `302`, `no-cache`, query ignored, so old
-  `?month=previous` links land on the current month) points at the current one. A selector under the
-  header, `[<] [Oct] [Nov] [Dec] [>]` (`monthNav`: up to 3 months around the shown one, clamped to the
+  `?month=previous` links land on the current month) points at the current one. A selector in the fold row
+  under the bars, `[<] [Oct] [Nov] [Dec] [>]` (`monthNav`: up to 3 months around the shown one, clamped to the
   range; the year is added to a month of another year; arrows are greyed spans at either end). Same rows,
   events and template parts as `/weekly` (`buildPeriod`/`buildRow`), with 8-hour blocks aligned to
   00/08/16 UTC (84-93 per row); blocks not started yet are `Future` (outlined, "not yet"), never no data.
