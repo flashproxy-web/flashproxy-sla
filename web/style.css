@@ -408,5 +408,11 @@ details.more > summary:focus-visible { outline: 2px solid var(--ink); outline-of
 .more-row details.more { flex: 0 1 auto; }
 .more-row details.more[open] { flex-basis: 100%; }
 /* one short status line where a page used to have its intro */
-.lead { margin: 16px 2px 4px; color: var(--muted); font-size: 12px; }
+.lead { margin: 16px 2px 0; color: var(--muted); font-size: 12px; }
 .lead strong { color: var(--ink); }
+/* the page's one-line description is itself the toggle (weekly, monthly): no [+],
+   the trailing ellipsis says there is more */
+details.lead-more { margin: 16px 2px 4px; }
+details.lead-more > summary::before,
+details.lead-more[open] > summary::before { content: none; }
+details.lead-more > summary:hover { text-decoration: underline dotted; text-underline-offset: 3px; }

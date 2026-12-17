@@ -211,9 +211,11 @@ Shared `internal/` packages:
 
 **Help text is collapsed (2026-12-17, `feat/quiet-pages`).** On `/`, `/<package>`, `/weekly`, `/monthly`
 and `/incidents` the explanations sit in closed `<details class="more">` blocks (`[+]` toggles, styles at
-the end of `style.css`), so the data comes first; the text stays in the HTML. A page keeps visible only a
-one-line `p.lead` (data time, the stale warning, final/not final). `/sla` is the exception: its text is the
-content and stays open. New help text goes into the page's `details.more`, not above the data.
+the end of `style.css`), so the data comes first; the text stays in the HTML. On `/weekly` and `/monthly`
+the toggle's summary is the page's one-line description ending in "…" (`details.lead-more`); the data
+time ("Data as of", the same refresh as the header's "updated") and final/not final are inside it. Only
+the stale warning ("Refresh is failing") stays visible, as `p.lead`. `/sla` is the exception: its text is
+the content and stays open. New help text goes into the page's `details.more`, not above the data.
 
 Origin: the site listens on `127.0.0.1:8080` (`sla-website`). Public host: the site's public
 hostname (`<public-host>` below), proxied through Cloudflare. **Cloudflare caching is enabled since
@@ -340,8 +342,8 @@ not cached; the ClickHouse hostname must never be). It caches by the origin head
   Each row's figure is the SLA's Monthly Availability (`slo.MonthAvailabilityFromBars` over the
   rollup's bars at the refresh time): the month figure (T − I)/T with "(not final)" until the month's
   end + 6 h, plus "so far" (E − I)/E while the month runs, the impact minutes and the coverage; the
-  visible lead line says "Not final until <end + 6 h> UTC" or "These figures are final."; the formula is
-  in the collapsed help. No
+  collapsed help says "Not final until <end + 6 h> UTC" or "These figures are final." and gives the
+  formula (the rows show "(not final)" themselves). No
   pooled "All products" percentage is shown (on `/weekly` neither). A running month lists its newest
   20 events and points at `/incidents` for the rest; an ended month lists every event (it is that
   month's record and may lie outside `/incidents`' 30 days); the page links to `/incidents` only while
