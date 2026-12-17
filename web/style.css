@@ -375,3 +375,32 @@ a.plain:hover { text-decoration: underline; }
 
 /* -tags dev builds only (header [DEV] mark) */
 .dev-mark { color: #d32f2f; font-weight: 700; }
+
+/* Collapsed explanations (details.more): the help text stays in the page, for
+   readers who want it, search engines and screen readers, but is closed by default
+   so the data comes first. The summary is a bracket toggle like the header links. */
+details.more { margin: 14px 0 0; }
+details.more > summary {
+  display: inline-block; cursor: pointer; list-style: none; user-select: none;
+  color: var(--muted); font-size: 12px;
+}
+details.more > summary::-webkit-details-marker { display: none; }
+details.more > summary::before { content: "[+] "; }
+details.more[open] > summary::before { content: "[\2212] "; }
+details.more > summary:hover { color: var(--ink); }
+details.more > summary:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.more-body {
+  margin: 8px 0 0; padding: 2px 0 2px 14px; border-left: 2px solid var(--line-strong);
+  color: var(--muted); font-size: 12px; line-height: 1.6;
+}
+.more-body p { margin: 6px 0; max-width: 76ch; }
+.more-body .keys { margin: 6px 0; }
+.more-body .about, .more-body .faq { margin-top: 0; border-top: none; padding-top: 0; }
+.more-body .metrics { margin-top: 8px; }
+/* a row of toggles under the cards on the status page */
+.more-row { display: flex; flex-wrap: wrap; gap: 0 18px; align-items: flex-start; }
+.more-row details.more { flex: 0 1 auto; }
+.more-row details.more[open] { flex-basis: 100%; }
+/* one short status line where a page used to have its intro */
+.lead { margin: 16px 2px 4px; color: var(--muted); font-size: 12px; }
+.lead strong { color: var(--ink); }

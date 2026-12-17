@@ -209,6 +209,12 @@ Shared `internal/` packages:
 
 ## Public site (`cmd/website`, `web/`)
 
+**Help text is collapsed (2026-12-17, `feat/quiet-pages`).** On `/`, `/<package>`, `/weekly`, `/monthly`
+and `/incidents` the explanations sit in closed `<details class="more">` blocks (`[+]` toggles, styles at
+the end of `style.css`), so the data comes first; the text stays in the HTML. A page keeps visible only a
+one-line `p.lead` (data time, the stale warning, final/not final). `/sla` is the exception: its text is the
+content and stays open. New help text goes into the page's `details.more`, not above the data.
+
 Origin: the site listens on `127.0.0.1:8080` (`sla-website`). Public host: the site's public
 hostname (`<public-host>` below), proxied through Cloudflare. **Cloudflare caching is enabled since
 2026-12-10** by the Cache Rule below, on `<public-host>` only (other hostnames that serve the site are
@@ -281,10 +287,9 @@ not cached; the ClickHouse hostname must never be). It caches by the origin head
   package page title and heading, incident chips and rows). Routes, `data-pkg`, `?package=` and
   thresholds use the short key.
 - **`/<package>`** is a server-rendered detail page: title, canonical and og tags come from the
-  package name; the intro text states the full rule (average response time above N ms for 5 consecutive
-  minutes on the best vantage). Below it sits the same product card as `/` (`#pkg-card`, filled by
-  `initCards(pkgCard, pkg)` from `/api/overview` for this product, refreshed every 15 s), followed by a legend
-  (`ul.keys`) explaining the status squares, bar colours, vantage chips and the filter,
+  package name; no intro paragraph. First the same product card as `/` (`#pkg-card`, filled by
+  `initCards(pkgCard, pkg)` from `/api/overview` for this product, refreshed every 15 s), followed by a
+  collapsed legend (`ul.keys` inside `details.more`, "how to read this card") explaining the status squares, bar colours, vantage chips and the filter,
   the split bar, the degraded rule, "down" and the best-vantage star. The first server-rendered version
   contains only the name, the degraded threshold and the legend; the status square, status pill, chips,
   bars and month figure appear once `app.js` loads; the legend explains the month figure. On this page the card's name is plain text (not a link) and
@@ -335,7 +340,8 @@ not cached; the ClickHouse hostname must never be). It caches by the origin head
   Each row's figure is the SLA's Monthly Availability (`slo.MonthAvailabilityFromBars` over the
   rollup's bars at the refresh time): the month figure (T − I)/T with "(not final)" until the month's
   end + 6 h, plus "so far" (E − I)/E while the month runs, the impact minutes and the coverage; the
-  intro states the formula and "Not final until <end + 6 h> UTC" or "These figures are final." No
+  visible lead line says "Not final until <end + 6 h> UTC" or "These figures are final."; the formula is
+  in the collapsed help. No
   pooled "All products" percentage is shown (on `/weekly` neither). A running month lists its newest
   20 events and points at `/incidents` for the rest; an ended month lists every event (it is that
   month's record and may lie outside `/incidents`' 30 days); the page links to `/incidents` only while
