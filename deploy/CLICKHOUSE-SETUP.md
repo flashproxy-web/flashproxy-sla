@@ -34,7 +34,7 @@ Workers and the website never use the tunnel; only the public reader and the sta
 writer do (§7.1). Remote workers reach the loopback listener through a DNAT on the Nebula
 interface (§7.3).
 
-Four users, separated by what they may touch — this split is the reason the published
+Five users, separated by what they may touch — this split is the reason the published
 numbers are trustworthy, so preserve it:
 
 | User | Role | Can |
@@ -42,6 +42,7 @@ numbers are trustworthy, so preserve it:
 | `flashproxy-status-worker` | `sla_writer` | SELECT + INSERT on `sla.*` |
 | `flashproxy-status-website` | `sla_reader` | SELECT on `sla.*` |
 | `flashproxy-status-public` | `sla_reader` | SELECT on `sla.*`, resource-capped, **password published** |
+| `flashproxy-status-grafana` | `sla_reader` | SELECT on `sla.*`, resource-capped, may change only `max_execution_time` (1-70 s); staff Grafana on this host (`HOST LOCAL`), kept off the tunnel by the WAF allow-list, not by `HOST` (migration `007`) |
 | `flashproxy-status-statements` | `sla_statements_writer` | SELECT + INSERT on `sla.incident_statements` **only** |
 | `sla_admin` | — | everything, **loopback only**; kept off the tunnel by the Cloudflare rule (§7.1), not by `<networks>` |
 

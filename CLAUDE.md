@@ -425,8 +425,13 @@ the `probe_1m` rollup. probe_raw/ledger/events set `non_replicated_deduplication
 inserts are idempotent (events: migration `003`). `probe_raw` carries a minmax skip index on `seq` (`idx_seq`, migration `006`, IT-12): its sort key holds neither `stream` nor `seq`, so without it each `cmd/verify` page read the whole table and broke the public profile's 5 s `max_execution_time`. `schema/roles.sql` creates `sla_reader` (SELECT) and `sla_writer`
 (SELECT+INSERT); the **public** user is published (resource-capped on every axis) so anyone
 can reproduce the page, the **website** user renders, the **worker**
-user writes. The read/write split is the mechanism that makes the data trustworthy — keep it.
-Both reader profiles are capped at 1 GB per query and 1.5 GB per user (migration `005`, IT-176): the
+user writes, and the **grafana** user (`flashproxy-status-grafana`, migration `007`) serves the
+staff Grafana on this host over loopback. Its profile `sla_grafana` is the one reader profile that
+lets a client change a setting, only `max_execution_time` within 1-70 s (`CHANGEABLE_IN_READONLY`):
+the Grafana plugin sets it on every request from the request's deadline, which a plain
+`readonly=1` profile refuses (Code 164). It is not on the tunnel's WAF allow-list. The read/write split is the mechanism that makes the data trustworthy — keep it.
+The public and website profiles are capped at 1 GB per query and 1.5 GB per user (migration `005`, IT-176),
+`sla_grafana` at 0.5 GB for both (migration `007`): the
 server's `max_server_memory_usage` is 4 GiB, and one website burst summed 3.7 GB on 2026-12-12. A cap
 change needs a new migration as well as `roles.sql` (`IF NOT EXISTS` never alters a live profile), and
 `ALTER SETTINGS PROFILE` replaces the whole list: restate every setting.

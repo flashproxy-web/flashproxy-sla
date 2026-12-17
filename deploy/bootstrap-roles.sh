@@ -17,6 +17,7 @@
 #   CH_ADMIN_USER  CH_ADMIN_PASS   (an admin/access-management user)
 #   SLA_PUBLIC_PASSWORD  SLA_WEBSITE_PASSWORD  SLA_WORKER_PASSWORD
 #   SLA_STATEMENTS_PASSWORD   (narrow writer for the internal dashboard)
+#   SLA_GRAFANA_PASSWORD      (staff Grafana reader, this host only)
 set -euo pipefail
 unset HISTFILE 2>/dev/null || true
 set +o history 2>/dev/null || true
@@ -28,6 +29,7 @@ set +o history 2>/dev/null || true
 : "${SLA_WEBSITE_PASSWORD:?set SLA_WEBSITE_PASSWORD}"
 : "${SLA_WORKER_PASSWORD:?set SLA_WORKER_PASSWORD}"
 : "${SLA_STATEMENTS_PASSWORD:?set SLA_STATEMENTS_PASSWORD}"
+: "${SLA_GRAFANA_PASSWORD:?set SLA_GRAFANA_PASSWORD}"
 
 here="$(cd "$(dirname "$0")/.." && pwd)"
 roles_sql="$here/schema/roles.sql"

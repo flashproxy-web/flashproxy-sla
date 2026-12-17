@@ -3,12 +3,14 @@
 -- ${ENV} placeholders — substitute at bootstrap (see deploy/bootstrap-roles.sh,
 -- which keeps plaintext out of shell history and out of query_log).
 --
--- Four users, three roles:
+-- Five users, three roles:
 --   sla_reader            -> SELECT on sla.* (incl. the integrity ledger)
 --   sla_writer            -> SELECT + INSERT on sla.*
 --   sla_statements_writer -> SELECT + INSERT on sla.incident_statements ONLY
 --   flashproxy-status-public     (reader, capped) -- PUBLISHED on the site
 --   flashproxy-status-website    (reader, capped) -- the site renders with this
+--   flashproxy-status-grafana    (reader, capped) -- staff Grafana on the same host,
+--       this host only and not on the tunnel's WAF allow-list (migration 007)
 --   flashproxy-status-worker     (writer)         -- prober VMs push results + ledger
 --   flashproxy-status-statements (narrow writer)  -- internal dashboard publishes
 --       official incident statements; intentionally CANNOT write probe_raw/events/
@@ -74,6 +76,24 @@ CREATE SETTINGS PROFILE IF NOT EXISTS sla_website SETTINGS
     max_memory_usage_for_user = 1500000000,
     cancel_http_readonly_queries_on_client_close = 1;
 
+-- Grafana (migration 007): its ClickHouse Go client sets max_execution_time on
+-- every request from the request's deadline (+~5 s), so the value varies and a
+-- plain readonly=1 profile refuses it (Code 164). This profile lets exactly that
+-- one setting change, within 1..70 s; everything else stays readonly=1. Memory:
+-- 0.5 GB per user keeps public + website + worker + grafana under the 4 GiB cap.
+CREATE SETTINGS PROFILE IF NOT EXISTS sla_grafana SETTINGS
+    readonly = 1,
+    allow_ddl = 0,
+    allow_introspection_functions = 0,
+    max_concurrent_queries_for_user = 20,
+    max_execution_time = 60 MIN 1 MAX 70 CHANGEABLE_IN_READONLY,
+    max_rows_to_read = 100000000,
+    max_bytes_to_read = 2000000000,
+    max_result_rows = 1000000,
+    max_memory_usage = 500000000,
+    max_memory_usage_for_user = 500000000,
+    cancel_http_readonly_queries_on_client_close = 1;
+
 CREATE SETTINGS PROFILE IF NOT EXISTS sla_worker SETTINGS
     max_concurrent_queries_for_user = 200;
 
@@ -90,6 +110,14 @@ CREATE USER IF NOT EXISTS 'flashproxy-status-website'
     IDENTIFIED WITH sha256_password BY '${SLA_WEBSITE_PASSWORD}'
     SETTINGS PROFILE 'sla_website';
 GRANT sla_reader TO 'flashproxy-status-website';
+
+-- Staff Grafana on the ClickHouse host (HOST LOCAL). The tunnel's WAF rule
+-- (not HOST: cloudflared also connects from 127.0.0.1) keeps it off ch.flash.io.
+CREATE USER IF NOT EXISTS 'flashproxy-status-grafana'
+    IDENTIFIED WITH sha256_password BY '${SLA_GRAFANA_PASSWORD}'
+    HOST LOCAL
+    SETTINGS PROFILE 'sla_grafana';
+GRANT sla_reader TO 'flashproxy-status-grafana';
 
 CREATE USER IF NOT EXISTS 'flashproxy-status-worker'
     IDENTIFIED WITH sha256_password BY '${SLA_WORKER_PASSWORD}'
