@@ -410,9 +410,6 @@ details.more > summary:focus-visible { outline: 2px solid var(--ink); outline-of
 /* one short status line where a page used to have its intro */
 .lead { margin: 16px 2px 0; color: var(--muted); font-size: 12px; }
 .lead strong { color: var(--ink); }
-/* the page's one-line description is itself the toggle (weekly, monthly): no [+],
-   the trailing ellipsis says there is more */
+/* the page's one-line description is itself the toggle (weekly, monthly); it keeps
+   the [+]/[−] of every toggle, the trailing ellipsis says the line goes on */
 details.lead-more { margin: 16px 2px 4px; }
-details.lead-more > summary::before,
-details.lead-more[open] > summary::before { content: none; }
-details.lead-more > summary:hover { text-decoration: underline dotted; text-underline-offset: 3px; }
