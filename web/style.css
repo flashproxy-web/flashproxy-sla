@@ -203,21 +203,28 @@ a.comp-name:focus-visible::after { outline: 2px solid var(--ink); outline-offset
 
 /* past-incidents page */
 .incidents { border: 1px solid var(--line); border-bottom: none; margin-top: 8px; }
+/* One wrapping flex row: name + status, then time + duration. Side by side when
+   both fit (wide screens; same widths on every row, so they line up as columns),
+   the second part drops below when they do not. A statement always takes its own line. */
 .inc {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 28px;
   padding: 13px 16px; border-bottom: 1px solid var(--line);
   border-left: 3px solid var(--nd); background: var(--panel);
 }
+.inc > .inc-top { flex: 1 1 240px; min-width: 0; }
+.inc > .inc-bot { flex: 3 1 420px; min-width: 0; }
+.inc > .inc-statement { flex: 1 1 100%; }
 .inc[data-status="down"]     { border-left-color: var(--dn); }
 .inc[data-status="degraded"] { border-left-color: var(--deg); }
 .inc-top { display: flex; justify-content: space-between; align-items: baseline; }
 .inc-pkg { font-weight: 600; }
 .inc-bot {
-  display: flex; justify-content: space-between; align-items: baseline;
-  margin-top: 4px; color: var(--muted); font-size: 12px;
+  display: flex; justify-content: space-between; align-items: baseline; gap: 0 12px;
+  color: var(--muted); font-size: 12px;
 }
 .inc-dur { white-space: nowrap; }
 .inc-statement {
-  margin-top: 10px; padding: 10px 12px; background: var(--bg);
+  margin-top: 6px; padding: 10px 12px; background: var(--bg);
   border: 1px solid var(--line); border-radius: 3px;
 }
 .inc-statement p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--ink); }
