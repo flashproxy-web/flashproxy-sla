@@ -60,11 +60,11 @@
       {{end}}
     </section>
     <p class="inc-empty" id="inc-empty" hidden>No incidents for the selected packages.</p>
-    <p class="inc-note"><span id="inc-count">{{.Total}} incident{{if ne .Total 1}}s{{end}}</span> in the last {{.WindowDays}} days</p>
+    <p class="inc-note"><span id="inc-count">{{.Total}} incident{{if ne .Total 1}}s{{end}}</span> in the last {{.WindowDays}} days.</p>
     {{else}}
     <div class="banner" data-status="operational">
       <span class="dot"></span>
-      <span class="banner-text">No incidents on record — 100% availability across the retained window.</span>
+      <span class="banner-text">No incidents in the last {{.WindowDays}} days.</span>
     </div>
     {{end}}
 

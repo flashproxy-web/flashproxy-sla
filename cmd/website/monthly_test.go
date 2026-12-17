@@ -700,10 +700,10 @@ func TestMonthlyEndedListsAllEvents(t *testing.T) {
 	if n := strings.Count(body, `class="inc"`); n != 25 {
 		t.Errorf("%d events listed, want all 25", n)
 	}
-	if !strings.Contains(body, `<p class="inc-note">25 events in October 2026</p>`) || strings.Contains(body, `<a href="/incidents">`) {
+	if !strings.Contains(body, `<p class="inc-note">25 incidents in October 2026.</p>`) || strings.Contains(body, `<a href="/incidents">`) {
 		t.Errorf("October: wrong event note, or a body link to /incidents (the header's is class=plain)")
 	}
-	if !strings.Contains(body, "Events here are cut at the edges of the month.</p>") {
+	if !strings.Contains(body, "Incidents here are cut at the edges of the month.</p>") {
 		t.Errorf("October: footer note")
 	}
 }
@@ -723,5 +723,27 @@ func TestMonthOpenEnd(t *testing.T) {
 	_, evs := buildRow(slo.PackageRollup{Package: "isp", Bars: bars}, Config{}, bucketMonth(bars, mDec, mJan, monthlyBlockMin), monthOpenEnd(mJan, time.Unix(mJan+3600, 0)))
 	if len(evs) != 1 || evs[0].End != "2027-01-01 00:00 UTC (month end)" || evs[0].Duration != "20m" {
 		t.Errorf("events %+v", evs)
+	}
+}
+
+// A running month lists its newest monthlyMaxEvents incidents; the note says how
+// many of how many are shown, and points at /incidents only while the month
+// overlaps its window.
+func TestMonthlyIncidentNoteCapped(t *testing.T) {
+	s := monthServer(t, time.Now)
+	d := &weeklyData{Events: make([]weeklyEvent, monthlyMaxEvents), EventsTotal: 51, OverallHasData: true}
+	for _, c := range []struct {
+		in   bool
+		want string
+	}{
+		{true, `<p class="inc-note">Showing the newest 20 of 51 incidents in December 2026. Full list: <a href="/incidents">past incidents</a>.</p>`},
+		{false, `<p class="inc-note">Showing the newest 20 of 51 incidents in December 2026.</p>`},
+	} {
+		v := monthlyView{weeklyData: d, Title: "December 2026", InIncidents: c.in}
+		w := httptest.NewRecorder()
+		renderHTML(w, s.monthlyTmpl, v, weeklyCacheControl, "monthly")
+		if body := w.Body.String(); w.Code != http.StatusOK || !strings.Contains(body, c.want) {
+			t.Errorf("InIncidents %v: %d, lacks %s", c.in, w.Code, c.want)
+		}
 	}
 }
