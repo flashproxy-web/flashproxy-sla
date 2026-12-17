@@ -340,8 +340,10 @@ not cached; the ClickHouse hostname must never be). It caches by the origin head
   events and template parts as `/weekly` (`buildPeriod`/`buildRow`), with 8-hour blocks aligned to
   00/08/16 UTC (84-93 per row); blocks not started yet are `Future` (outlined, "not yet"), never no data.
   Each row's figure is the SLA's Monthly Availability (`slo.MonthAvailabilityFromBars` over the
-  rollup's bars at the refresh time): the month figure (T − I)/T with "(not final)" until the month's
-  end + 6 h, plus "so far" (E − I)/E while the month runs, the impact minutes and the coverage; the
+  rollup's bars at the refresh time): the row shows only the month figure (T − I)/T and a grey footnote
+  mark `¹` (`sup.fn`, also after the `/weekly` figure) linking to `/sla#monthly_availability`, whose
+  tooltip says "not final until <end + 6 h>" while that applies; "so far" (E − I)/E while the month
+  runs, the impact minutes and the coverage are in the figure's tooltip only; the
   collapsed help says "Not final until <end + 6 h> UTC" or "These figures are final." and gives the
   formula (the rows show "(not final)" themselves). No
   pooled "All products" percentage is shown (on `/weekly` neither). A running month lists its newest

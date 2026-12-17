@@ -292,8 +292,7 @@ func TestMonthlyAvailabilityRunning(t *testing.T) {
 	}
 	body := wkGet(s, "/monthly/2026-12").Body.String()
 	for _, want := range []string{
-		`<span class="wk-up" title="Monthly Availability, (T &minus; I) / T: T = 44640 minutes, I = 4 down + &frac12; &times; 0 degraded minutes">99.991% (not final)</span>`,
-		"so far 99.967% &middot; 4 impact min (4 down, 0 degraded) &middot; coverage 0.0% of 12240 measured minutes",
+		`<span class="wk-up"><span title="Monthly Availability, (T &minus; I) / T: T = 44640 minutes, I = 4 down + &frac12; &times; 0 degraded minutes; so far 99.967% &middot; 4 impact min (4 down, 0 degraded) &middot; coverage 0.0% of 12240 measured minutes">99.991%</span><sup class="fn"><a href="/sla#monthly_availability" title="SLA Monthly Availability, not final until 2027-01-01 06:00 UTC" aria-label="SLA Monthly Availability, not final">1</a></sup></span>`,
 		"every minute of December 2026 (UTC, 44640 minutes)",
 		"a minute without monitoring data counts as available",
 		"The month is still running",
@@ -341,8 +340,8 @@ func TestMonthlyTemplateEnded(t *testing.T) {
 		if strings.Contains(body, "so far") || strings.Contains(body, "still running") {
 			t.Errorf("final %v: an ended month shows so-far text", c.final)
 		}
-		if c.final == strings.Contains(body, "(not final)") {
-			t.Errorf("final %v: row label (not final) present = %v", c.final, !c.final)
+		if c.final == strings.Contains(body, ", not final until") {
+			t.Errorf("final %v: footnote says not final = %v", c.final, !c.final)
 		}
 	}
 }
@@ -414,7 +413,7 @@ func TestMonthlyPastMonth(t *testing.T) {
 	}
 	for _, want := range []string{
 		"<title>FlashProxy SLA - December 2026</title>",
-		">99.991% (not final)</span>",
+		`>99.991%</span><sup class="fn"><a href="/sla#monthly_availability" title="SLA Monthly Availability, not final until 2027-01-01 06:00 UTC"`,
 		"4 impact min (4 down, 0 degraded) &middot; coverage 0.0% of the month",
 		"<strong>Not final until 2027-01-01 06:00 UTC.</strong>",
 		"Coverage is the share of the month",

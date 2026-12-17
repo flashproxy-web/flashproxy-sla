@@ -48,8 +48,7 @@
       <div class="wk-row">
         <div class="wk-head">
           <a class="wk-name" href="/{{.Package}}">{{.Name}}</a>
-          {{with .Month}}<span class="wk-up" title="Monthly Availability, (T &minus; I) / T: T = {{.TotalMin}} minutes, I = {{.DownMin}} down + &frac12; &times; {{.DegradedMin}} degraded minutes">{{.PctText}}%{{if not $.MonthFinal}} (not final){{end}}</span>
-          <span class="wk-cnt">{{if not $.MonthEnded}}so far {{.SoFarText}}% &middot; {{end}}{{.ImpactMin}} impact min ({{.DownMin}} down, {{.DegradedMin}} degraded) &middot; coverage {{.CoverageText}}% of {{if $.MonthEnded}}the month{{else}}{{.ElapsedMin}} measured minutes{{end}}</span>{{end}}
+          {{with .Month}}<span class="wk-up"><span title="Monthly Availability, (T &minus; I) / T: T = {{.TotalMin}} minutes, I = {{.DownMin}} down + &frac12; &times; {{.DegradedMin}} degraded minutes; {{if not $.MonthEnded}}so far {{.SoFarText}}% &middot; {{end}}{{.ImpactMin}} impact min ({{.DownMin}} down, {{.DegradedMin}} degraded) &middot; coverage {{.CoverageText}}% of {{if $.MonthEnded}}the month{{else}}{{.ElapsedMin}} measured minutes{{end}}">{{.PctText}}%</span><sup class="fn"><a href="/sla#monthly_availability" title="SLA Monthly Availability{{if not $.MonthFinal}}, not final until {{$.FinalAt}}{{end}}" aria-label="SLA Monthly Availability{{if not $.MonthFinal}}, not final{{end}}">1</a></sup></span>{{end}}
           {{if .HasData}}<span class="wk-cnt" title="{{.DownMin}} down, {{.DegradedMin}} degraded, {{.NoDataMin}} no data minutes">{{.DownEvents}} down, {{.DegradedEvents}} degraded</span>{{end}}
         </div>
         <div class="wk-bars" style="grid-template-columns:repeat({{$n}},1fr)" role="img" aria-label="Availability of {{.Name}}, {{$.Title}}{{with .Month}}, {{.PctText}}%{{end}}">

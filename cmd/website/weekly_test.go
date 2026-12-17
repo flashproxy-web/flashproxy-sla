@@ -778,6 +778,7 @@ func TestWeeklyMonthFigure(t *testing.T) {
 		`title="Monthly Availability, December 2026 (not final): (T &minus; I) / T, T = 44640 minutes, I = 4 down + &frac12; &times; 0 degraded minutes"`,
 		`<a href="/monthly/2026-12" class="plain">December 2026</a>`,
 		"Month data as of 2026-12-09 12:00 UTC.",
+		`>Dec 99.991%</span><sup class="fn"><a href="/sla#monthly_availability" title="SLA Monthly Availability, December 2026, not final" aria-label="SLA Monthly Availability, not final">1</a></sup></span>`,
 		`aria-label="Availability of ISP, last 7 days; December 2026 99.991%"`,
 	} {
 		if !strings.Contains(body, want) {

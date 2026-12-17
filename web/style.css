@@ -353,6 +353,10 @@ a.plain:hover { text-decoration: underline; }
 .wk-name { font-weight: 600; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
 .wk-name:hover { text-decoration: underline; }
 .wk-up { margin-left: auto; font-weight: 600; }
+/* footnote mark after an availability figure: links to the SLA's definition */
+sup.fn { font-size: 9px; font-weight: 400; line-height: 0; margin-left: 1px; }
+sup.fn a { color: var(--muted); text-decoration: none; padding: 0 2px; }
+sup.fn a:hover { color: var(--ink); }
 /* always on its own line under the name and uptime, whatever the name length */
 .wk-cnt { flex-basis: 100%; color: var(--muted); font-size: 11px; }
 .mnav { font-size: 12px; margin: 10px 0 0; white-space: nowrap; overflow-x: auto; }

@@ -46,7 +46,7 @@
       <div class="wk-row">
         <div class="wk-head">
           <a class="wk-name" href="/{{.Package}}">{{.Name}}</a>
-          {{with index $.Figures .Package}}<span class="wk-up" title="Monthly Availability, {{$.MonthTitle}}{{if not .Final}} (not final){{end}}: (T &minus; I) / T, T = {{.TotalMin}} minutes, I = {{.DownMin}} down + &frac12; &times; {{.DegradedMin}} degraded minutes">{{$.MonthShort}} {{.PctText}}%</span>{{end}}
+          {{with index $.Figures .Package}}<span class="wk-up"><span title="Monthly Availability, {{$.MonthTitle}}{{if not .Final}} (not final){{end}}: (T &minus; I) / T, T = {{.TotalMin}} minutes, I = {{.DownMin}} down + &frac12; &times; {{.DegradedMin}} degraded minutes">{{$.MonthShort}} {{.PctText}}%</span><sup class="fn"><a href="/sla#monthly_availability" title="SLA Monthly Availability, {{$.MonthTitle}}{{if not .Final}}, not final{{end}}" aria-label="SLA Monthly Availability{{if not .Final}}, not final{{end}}">1</a></sup></span>{{end}}
           {{if .HasData}}<span class="wk-cnt" title="{{.DownMin}} down, {{.DegradedMin}} degraded, {{.NoDataMin}} no data minutes">{{.DownEvents}} down, {{.DegradedEvents}} degraded</span>{{end}}
         </div>
         <div class="wk-bars" role="img" aria-label="Availability of {{.Name}}, last 7 days{{with index $.Figures .Package}}; {{$.MonthTitle}} {{.PctText}}%{{end}}">
