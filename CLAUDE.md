@@ -400,8 +400,11 @@ not cached; the ClickHouse hostname must never be). It caches by the origin head
   stored (alt) key. With a key in only one file, the page
   (status, uptime, `/incidents`, `/sla` credits) and the worker's events and Discord alerts disagree on
   which minutes are Down. The examples set `mobile` to 50 (3 checks a minute: 2 failures = Down, 1 is not).
-- The credit port in `flash-staff-dash` does not yet read the per-package thresholds (`target_ms` or
-  `package_down_success_pct`), so **do not set either override in a live config until it does.**
+- The credit port in `flash-staff-dash` has carried the per-package thresholds since 2026-12-07
+  (`1cff7b83`, SLA v2.2): `src/lib/sla/products.ts` `degradedMs` / `downSuccessPct` per product, probe
+  keys short + alt, merged like `slo.MergeAlts`. They are **copied, not read** from the live configs
+  (checked 2026-12-18: they match, resi/lite 1000 ms, mobile 2000 ms and Down 50 %, the rest 50 ms /
+  90 %), so change `products.ts` with any override in `website.json` / `worker.json`.
 - The staff Grafana SLA dashboard (`clickhouse-isp`) has the per-package thresholds copied into its
   queries: change it with them (Out-of-tree consumers, under Sibling repos).
 
@@ -631,7 +634,8 @@ definitions (`internal/slo`), the thresholds (`packages[].target_ms`, `slo.*` in
   until `sla.json` is edited too (it showed ~55 % for resi/lite/mobile until 2026-12-18, when it still
   used 50 ms / 90 % for everything). Impact minutes match the site; the percentage differs on
   purpose (minutes with data vs the calendar month).
-- **`flash-staff-dash` `slo.ts`**: the credit / incident port (see Per-package configuration and
+- **`flash-staff-dash` `src/lib/sla/slo.ts` + `products.ts`**: the credit / incident port, with its
+  own copy of the per-product thresholds and probe keys (see Per-package configuration and
   `IncidentsSQL`).
 - **`flash-platform` `apps/api` proxy-health**: reads `ch.flash.io` with header logins (FSM `sla-ch-user`),
   so it needs a user on the WAF allow-list (see `deploy/CLICKHOUSE-SETUP.md` §7.1).
