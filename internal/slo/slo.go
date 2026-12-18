@@ -2,6 +2,11 @@
 // uptime) and the worker's monitor (firing alerts) — so both judge "operational /
 // degraded / down / no_data" identically, and identically to the published SLA.
 //
+// Out-of-tree copies of this math (flash-staff-dash slo.ts, the staff Grafana
+// dashboard clickhouse-isp deploy/grafana/dashboards/sla.json with the per-package
+// thresholds written into its SQL) must change with it: CLAUDE.md "Out-of-tree
+// consumers of the SLA data".
+//
 // The definitions mirror the SLA contract (web/sla.html.tmpl §2) EXACTLY, and are
 // CROSS-VANTAGE — a package's verdict reduces over all of its vantages:
 //   - Available  : the connect scenario succeeds (CONNECT -> 200) from at least

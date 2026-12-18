@@ -402,6 +402,8 @@ not cached; the ClickHouse hostname must never be). It caches by the origin head
   which minutes are Down. The examples set `mobile` to 50 (3 checks a minute: 2 failures = Down, 1 is not).
 - The credit port in `flash-staff-dash` does not yet read the per-package thresholds (`target_ms` or
   `package_down_success_pct`), so **do not set either override in a live config until it does.**
+- The staff Grafana SLA dashboard (`clickhouse-isp`) has the per-package thresholds copied into its
+  queries: change it with them (Out-of-tree consumers, under Sibling repos).
 
 ### Known gaps
 
@@ -610,3 +612,26 @@ and website users read statements with no grant change.
 This repo is one of several under `~/dev/` (see `/root/CLAUDE.md` for the workspace map).
 It is independent of `flash-riptide-isp` / `riptide-autodeploy` — it *monitors* a proxy
 endpoint as an external input, and shares no code with them.
+
+### Out-of-tree consumers of the SLA data (keep in step)
+
+Code in other repos reads clickhouse-sla or re-implements the SLO math. A change here to the SLO
+definitions (`internal/slo`), the thresholds (`packages[].target_ms`, `slo.*` in `website.json` /
+`worker.json`), the probe package keys, or the `probe_raw` columns needs a matching change in each:
+
+- **Staff Grafana, `clickhouse-isp` `deploy/grafana/dashboards/sla.json`** (live copy
+  `/var/lib/grafana/dashboards/staff/sla.json`, opened from staff-dash incidents through
+  grafana-gate). Datasource `sla-clickhouse` in `deploy/grafana/provisioning/datasources/obs.yaml.tmpl`:
+  loopback `127.0.0.1:28123` as `flashproxy-status-grafana` (migration `007`; not through the
+  `ch.flash.io` tunnel, whose WAF refuses the plugin's Basic auth). Its four SLO panels
+  (Availability, SLO rollup, Cross-vantage up %, Failing minutes) recompute Down / Degraded from
+  `probe_raw` in SQL, with the per-package thresholds **written into each query** as `transform()`
+  over the probe keys (`resi`/`lite` 1000 ms, `mobile` 2000 ms and Down below 50 %, others 50 ms /
+  90 %). They do not read `/api/meta`, so a threshold changed in the zest configs is wrong in Grafana
+  until `sla.json` is edited too (it showed ~55 % for resi/lite/mobile until 2026-12-18, when it still
+  used 50 ms / 90 % for everything). Impact minutes match the site; the percentage differs on
+  purpose (minutes with data vs the calendar month).
+- **`flash-staff-dash` `slo.ts`**: the credit / incident port (see Per-package configuration and
+  `IncidentsSQL`).
+- **`flash-platform` `apps/api` proxy-health**: reads `ch.flash.io` with header logins (FSM `sla-ch-user`),
+  so it needs a user on the WAF allow-list (see `deploy/CLICKHOUSE-SETUP.md` §7.1).
