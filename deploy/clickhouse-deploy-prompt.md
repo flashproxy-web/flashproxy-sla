@@ -82,9 +82,10 @@ the wrong PID (the proxy) was killed while chasing the port conflict. Do NOT rep
      and the rollup — all UTC, 400-day TTL). The HTTP interface runs one statement per
      call, so split on `;` (or use `clickhouse-client --multiquery < schema/clickhouse.sql`).
    - Roles/users: run `deploy/bootstrap-roles.sh` with the passwords in the environment
-     (`SLA_PUBLIC_PASSWORD`, `SLA_WEBSITE_PASSWORD`, `SLA_WORKER_PASSWORD`, plus
-     `CH_ADMIN_URL/USER/PASS`). It keeps plaintext out of shell history. Use strong
-     random passwords for worker/website; for `flashproxy-status-public` use a readable
+     (`SLA_PUBLIC_PASSWORD`, `SLA_WEBSITE_PASSWORD`, `SLA_WORKER_PASSWORD`,
+     `SLA_STATEMENTS_PASSWORD`, `SLA_GRAFANA_PASSWORD`, plus `CH_ADMIN_URL/USER/PASS`).
+     It keeps plaintext out of shell history. Use strong random passwords for
+     worker/website/statements/grafana; for `flashproxy-status-public` use a readable
      token (e.g. `flashproxy-public-ro`) — it is meant to be published.
 6. First add the WAF custom rule from `deploy/CLICKHOUSE-SETUP.md` §7.1 (Block unless
    `X-ClickHouse-User` is one of the users that use the tunnel; it matches on the hostname, so it

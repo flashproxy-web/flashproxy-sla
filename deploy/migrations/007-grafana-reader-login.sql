@@ -31,12 +31,14 @@
 --  - 20 concurrent queries (a dashboard fires one per panel).
 --
 -- ADDITIVE and ONLINE: one profile and one user; nothing existing is touched.
--- Substitute ${SLA_GRAFANA_PASSWORD} (FSM; also rendered into Grafana's datasource by
--- clickhouse-isp deploy/grafana/setup-grafana.sh). Run as sla_admin on the
--- ClickHouse host, keeping the plaintext out of argv and shell history:
---   envsubst < deploy/migrations/007-grafana-reader-login.sql \
---     | clickhouse-client --host ::1 --port 29000 --user sla_admin --password '<pw>' --multiquery
--- The query_masking_rule in config.xml (§4) redacts IDENTIFIED ... BY '...' in logs.
+-- Fill in the Grafana password (FSM; also rendered into Grafana's datasource by
+-- clickhouse-isp deploy/grafana/setup-grafana.sh) with envsubst, limited to that one
+-- variable (its SHELL-FORMAT argument), and run as sla_admin on the ClickHouse host
+-- with --multiquery, keeping the plaintext out of argv and shell history.
+-- Never write the variable in a comment here: envsubst fills comments too, the client
+-- sends this leading comment block with the first statement, and system.query_log
+-- keeps it in clear. The query_masking_rule in config.xml (§4) only redacts
+-- IDENTIFIED ... BY '...'.
 
 CREATE SETTINGS PROFILE IF NOT EXISTS sla_grafana SETTINGS
     readonly = 1,

@@ -404,15 +404,18 @@ export CH_ADMIN_PASS="$ADMIN_PW"
 export SLA_WORKER_PASSWORD="$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40)"
 export SLA_WEBSITE_PASSWORD="$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40)"
 export SLA_STATEMENTS_PASSWORD="$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40)"
+export SLA_GRAFANA_PASSWORD="$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40)"
 # The public one is MEANT to be published — use a readable token, not a random string.
 export SLA_PUBLIC_PASSWORD="flashproxy-public-ro"
 
 ./deploy/bootstrap-roles.sh
 ```
 
-Record worker/website/statements passwords in your password manager immediately — they
-are only recoverable by resetting the user. In this project they are kept in
-the root-only env files in `/opt/flashproxy/sla` (`worker.env`, `website.env`), never in git.
+Record worker/website/statements/grafana passwords in your password manager immediately —
+they are only recoverable by resetting the user. In this project they are kept in
+the root-only env files in `/opt/flashproxy/sla` (`worker.env`, `website.env`), never in git;
+the grafana one is in FSM and, for Grafana, in `/etc/grafana-gate/sla_grafana.password`
+(clickhouse-isp `deploy/grafana/setup-grafana.sh`).
 
 ---
 

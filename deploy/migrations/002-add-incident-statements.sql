@@ -12,7 +12,9 @@
 -- The new flashproxy-status-statements user lets the internal dashboard
 -- (flash-staff-dash) publish statements WITHOUT the broad worker credential (which
 -- can write probe_raw/events/ledger and thus forge measurements). It can only
--- SELECT/INSERT this one editorial table. Substitute ${SLA_STATEMENTS_PASSWORD}.
+-- SELECT/INSERT this one editorial table. Fill in the statements password with envsubst
+-- (never name the variable in a comment: envsubst fills comments too, and the leading
+-- comment block reaches system.query_log unmasked).
 
 -- 1) Editorial statements table (NOT part of the integrity ledger) -----------
 CREATE TABLE IF NOT EXISTS sla.incident_statements
