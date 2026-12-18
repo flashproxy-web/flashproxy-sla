@@ -400,8 +400,13 @@ not cached; the ClickHouse hostname must never be). It caches by the origin head
   stored (alt) key. With a key in only one file, the page
   (status, uptime, `/incidents`, `/sla` credits) and the worker's events and Discord alerts disagree on
   which minutes are Down. The examples set `mobile` to 50 (3 checks a minute: 2 failures = Down, 1 is not).
-- The credit port in `flash-staff-dash` does not yet read the per-package thresholds (`target_ms` or
-  `package_down_success_pct`), so **do not set either override in a live config until it does.**
+- The credit port in `flash-staff-dash` has carried the per-package thresholds since 2026-12-07
+  (`1cff7b83`, SLA v2.2): `src/lib/sla/products.ts` `degradedMs` / `downSuccessPct` per product, probe
+  keys short + alt, merged like `slo.MergeAlts`. They are **copied, not read** from the live configs
+  (checked 2026-12-18: they match, resi/lite 1000 ms, mobile 2000 ms and Down 50 %, the rest 50 ms /
+  90 %), so change `products.ts` with any override in `website.json` / `worker.json`.
+- The staff Grafana SLA dashboard (`clickhouse-isp`) has the per-package thresholds copied into its
+  queries: change it with them (Out-of-tree consumers, under Sibling repos).
 
 ### Known gaps
 
@@ -425,8 +430,13 @@ the `probe_1m` rollup. probe_raw/ledger/events set `non_replicated_deduplication
 inserts are idempotent (events: migration `003`). `probe_raw` carries a minmax skip index on `seq` (`idx_seq`, migration `006`, IT-12): its sort key holds neither `stream` nor `seq`, so without it each `cmd/verify` page read the whole table and broke the public profile's 5 s `max_execution_time`. `schema/roles.sql` creates `sla_reader` (SELECT) and `sla_writer`
 (SELECT+INSERT); the **public** user is published (resource-capped on every axis) so anyone
 can reproduce the page, the **website** user renders, the **worker**
-user writes. The read/write split is the mechanism that makes the data trustworthy — keep it.
-Both reader profiles are capped at 1 GB per query and 1.5 GB per user (migration `005`, IT-176): the
+user writes, and the **grafana** user (`flashproxy-status-grafana`, migration `007`) serves the
+staff Grafana on this host over loopback. Its profile `sla_grafana` is the one reader profile that
+lets a client change a setting, only `max_execution_time` within 1-70 s (`CHANGEABLE_IN_READONLY`):
+the Grafana plugin sets it on every request from the request's deadline, which a plain
+`readonly=1` profile refuses (Code 164). It is not on the tunnel's WAF allow-list. The read/write split is the mechanism that makes the data trustworthy — keep it.
+The public and website profiles are capped at 1 GB per query and 1.5 GB per user (migration `005`, IT-176),
+`sla_grafana` at 0.5 GB for both (migration `007`): the
 server's `max_server_memory_usage` is 4 GiB, and one website burst summed 3.7 GB on 2026-12-12. A cap
 change needs a new migration as well as `roles.sql` (`IF NOT EXISTS` never alters a live profile), and
 `ALTER SETTINGS PROFILE` replaces the whole list: restate every setting.
@@ -605,3 +615,27 @@ and website users read statements with no grant change.
 This repo is one of several under `~/dev/` (see `/root/CLAUDE.md` for the workspace map).
 It is independent of `flash-riptide-isp` / `riptide-autodeploy` — it *monitors* a proxy
 endpoint as an external input, and shares no code with them.
+
+### Out-of-tree consumers of the SLA data (keep in step)
+
+Code in other repos reads clickhouse-sla or re-implements the SLO math. A change here to the SLO
+definitions (`internal/slo`), the thresholds (`packages[].target_ms`, `slo.*` in `website.json` /
+`worker.json`), the probe package keys, or the `probe_raw` columns needs a matching change in each:
+
+- **Staff Grafana, `clickhouse-isp` `deploy/grafana/dashboards/sla.json`** (live copy
+  `/var/lib/grafana/dashboards/staff/sla.json`, opened from staff-dash incidents through
+  grafana-gate). Datasource `sla-clickhouse` in `deploy/grafana/provisioning/datasources/obs.yaml.tmpl`:
+  loopback `127.0.0.1:28123` as `flashproxy-status-grafana` (migration `007`; not through the
+  `ch.flash.io` tunnel, whose WAF refuses the plugin's Basic auth). Its four SLO panels
+  (Availability, SLO rollup, Cross-vantage up %, Failing minutes) recompute Down / Degraded from
+  `probe_raw` in SQL, with the per-package thresholds **written into each query** as `transform()`
+  over the probe keys (`resi`/`lite` 1000 ms, `mobile` 2000 ms and Down below 50 %, others 50 ms /
+  90 %). They do not read `/api/meta`, so a threshold changed in the zest configs is wrong in Grafana
+  until `sla.json` is edited too (it showed ~55 % for resi/lite/mobile until 2026-12-18, when it still
+  used 50 ms / 90 % for everything). Impact minutes match the site; the percentage differs on
+  purpose (minutes with data vs the calendar month).
+- **`flash-staff-dash` `src/lib/sla/slo.ts` + `products.ts`**: the credit / incident port, with its
+  own copy of the per-product thresholds and probe keys (see Per-package configuration and
+  `IncidentsSQL`).
+- **`flash-platform` `apps/api` proxy-health**: reads `ch.flash.io` with header logins (FSM `sla-ch-user`),
+  so it needs a user on the WAF allow-list (see `deploy/CLICKHOUSE-SETUP.md` §7.1).

@@ -34,7 +34,7 @@ Workers and the website never use the tunnel; only the public reader and the sta
 writer do (§7.1). Remote workers reach the loopback listener through a DNAT on the Nebula
 interface (§7.3).
 
-Four users, separated by what they may touch — this split is the reason the published
+Five users, separated by what they may touch — this split is the reason the published
 numbers are trustworthy, so preserve it:
 
 | User | Role | Can |
@@ -42,6 +42,7 @@ numbers are trustworthy, so preserve it:
 | `flashproxy-status-worker` | `sla_writer` | SELECT + INSERT on `sla.*` |
 | `flashproxy-status-website` | `sla_reader` | SELECT on `sla.*` |
 | `flashproxy-status-public` | `sla_reader` | SELECT on `sla.*`, resource-capped, **password published** |
+| `flashproxy-status-grafana` | `sla_reader` | SELECT on `sla.*`, resource-capped, may change only `max_execution_time` (1-70 s); staff Grafana on this host (`HOST LOCAL`), kept off the tunnel by the WAF allow-list, not by `HOST` (migration `007`) |
 | `flashproxy-status-statements` | `sla_statements_writer` | SELECT + INSERT on `sla.incident_statements` **only** |
 | `sla_admin` | — | everything, **loopback only**; kept off the tunnel by the Cloudflare rule (§7.1), not by `<networks>` |
 
@@ -403,15 +404,18 @@ export CH_ADMIN_PASS="$ADMIN_PW"
 export SLA_WORKER_PASSWORD="$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40)"
 export SLA_WEBSITE_PASSWORD="$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40)"
 export SLA_STATEMENTS_PASSWORD="$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40)"
+export SLA_GRAFANA_PASSWORD="$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40)"
 # The public one is MEANT to be published — use a readable token, not a random string.
 export SLA_PUBLIC_PASSWORD="flashproxy-public-ro"
 
 ./deploy/bootstrap-roles.sh
 ```
 
-Record worker/website/statements passwords in your password manager immediately — they
-are only recoverable by resetting the user. In this project they are kept in
-the root-only env files in `/opt/flashproxy/sla` (`worker.env`, `website.env`), never in git.
+Record worker/website/statements/grafana passwords in your password manager immediately —
+they are only recoverable by resetting the user. In this project they are kept in
+the root-only env files in `/opt/flashproxy/sla` (`worker.env`, `website.env`), never in git;
+the grafana one is in FSM and, for Grafana, in `/etc/grafana-gate/sla_grafana.password`
+(clickhouse-isp `deploy/grafana/setup-grafana.sh`).
 
 ---
 
