@@ -414,7 +414,7 @@ export SLA_PUBLIC_PASSWORD="flashproxy-public-ro"
 Record worker/website/statements/grafana passwords in your password manager immediately —
 they are only recoverable by resetting the user. In this project they are kept in
 the root-only env files in `/opt/flashproxy/sla` (`worker.env`, `website.env`), never in git;
-the grafana one is in FSM and, for Grafana, in `/etc/grafana-gate/sla_grafana.password`
+the grafana one is FSM `sla-grafana-ch-password` and, for Grafana, in `/etc/grafana-gate/sla_grafana.password`
 (clickhouse-isp `deploy/grafana/setup-grafana.sh`).
 
 ---
