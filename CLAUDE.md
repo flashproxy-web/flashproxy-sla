@@ -209,6 +209,18 @@ Shared `internal/` packages:
 
 ## Public site (`cmd/website`, `web/`)
 
+**Help text is collapsed (2026-12-17, `feat/quiet-pages`).** On `/`, `/<package>`, `/weekly`, `/monthly`
+and `/incidents` the explanations sit in closed `<details class="more">` blocks (`[+]` toggles, styles at
+the end of `style.css`), so the data comes first; the text stays in the HTML. Each page has one fold row
+(`div.more-row`), which alone sets the spacing (same gap above and below), placed between the main data
+and what follows: `/` under the cards, `/<package>` between card and chart, `/weekly` and `/monthly`
+between the bars and the incident list (on `/monthly` with the month selector `nav.mnav` in the same
+row), `/incidents` above the filter. On `/weekly` and `/monthly` the toggle's summary is the page's
+one-line description ending in "…"; the data time ("Data as of", the same refresh as the header's
+"updated") and final/not final are inside it. Only the stale warning ("Refresh is failing") stays
+visible above the data, as `p.lead`. `/sla` is the exception: its text is
+the content and stays open. New help text goes into the page's `details.more`, not above the data.
+
 Origin: the site listens on `127.0.0.1:8080` (`sla-website`). Public host: the site's public
 hostname (`<public-host>` below), proxied through Cloudflare. **Cloudflare caching is enabled since
 2026-12-10** by the Cache Rule below, on `<public-host>` only (other hostnames that serve the site are
@@ -281,10 +293,9 @@ not cached; the ClickHouse hostname must never be). It caches by the origin head
   package page title and heading, incident chips and rows). Routes, `data-pkg`, `?package=` and
   thresholds use the short key.
 - **`/<package>`** is a server-rendered detail page: title, canonical and og tags come from the
-  package name; the intro text states the full rule (average response time above N ms for 5 consecutive
-  minutes on the best vantage). Below it sits the same product card as `/` (`#pkg-card`, filled by
-  `initCards(pkgCard, pkg)` from `/api/overview` for this product, refreshed every 15 s), followed by a legend
-  (`ul.keys`) explaining the status squares, bar colours, vantage chips and the filter,
+  package name; no intro paragraph. First the same product card as `/` (`#pkg-card`, filled by
+  `initCards(pkgCard, pkg)` from `/api/overview` for this product, refreshed every 15 s), followed by a
+  collapsed legend (`ul.keys` inside `details.more`, "how to read this card") explaining the status squares, bar colours, vantage chips and the filter,
   the split bar, the degraded rule, "down" and the best-vantage star. The first server-rendered version
   contains only the name, the degraded threshold and the legend; the status square, status pill, chips,
   bars and month figure appear once `app.js` loads; the legend explains the month figure. On this page the card's name is plain text (not a link) and
@@ -327,19 +338,24 @@ not cached; the ClickHouse hostname must never be). It caches by the origin head
   404 `no-store`; while the first month is not known yet (start, failing check) a month within the
   retention answers 503 instead. The URL names the month, so a page never changes meaning when the
   month turns; `/monthly` (the header link; a `302`, `no-cache`, query ignored, so old
-  `?month=previous` links land on the current month) points at the current one. A selector under the
-  header, `[<] [Oct] [Nov] [Dec] [>]` (`monthNav`: up to 3 months around the shown one, clamped to the
+  `?month=previous` links land on the current month) points at the current one. A selector in the fold row
+  under the bars, `[<] [Oct] [Nov] [Dec] [>]` (`monthNav`: up to 3 months around the shown one, clamped to the
   range; the year is added to a month of another year; arrows are greyed spans at either end). Same rows,
   events and template parts as `/weekly` (`buildPeriod`/`buildRow`), with 8-hour blocks aligned to
   00/08/16 UTC (84-93 per row); blocks not started yet are `Future` (outlined, "not yet"), never no data.
   Each row's figure is the SLA's Monthly Availability (`slo.MonthAvailabilityFromBars` over the
-  rollup's bars at the refresh time): the month figure (T − I)/T with "(not final)" until the month's
-  end + 6 h, plus "so far" (E − I)/E while the month runs, the impact minutes and the coverage; the
-  intro states the formula and "Not final until <end + 6 h> UTC" or "These figures are final." No
+  rollup's bars at the refresh time): the row shows only the month figure (T − I)/T and a grey footnote
+  mark `¹` (`sup.fn`, also after the `/weekly` figure) linking to `/sla#monthly_availability`, whose
+  tooltip says "not final until <end + 6 h>" while that applies; "so far" (E − I)/E while the month
+  runs, the impact minutes and the coverage are in the figure's tooltip only; the
+  collapsed help says "Not final until <end + 6 h> UTC" or "These figures are final." and gives the
+  formula (the rows show "(not final)" themselves). No
   pooled "All products" percentage is shown (on `/weekly` neither). A running month lists its newest
   20 events and points at `/incidents` for the rest; an ended month lists every event (it is that
   month's record and may lie outside `/incidents`' 30 days); the page links to `/incidents` only while
-  the month overlaps those 30 days (`InIncidents`). An event reaching the newest minute reads "ongoing at data end"
+  the month overlaps those 30 days (`InIncidents`), and calls it the "Full list" only while those 30
+  days still hold the whole month for the page's cache lifetime (`IncidentsCover`, `incidentsCover`:
+  false from the last day of a 31-day month, an hour early), else "Last 30 days". An event reaching the newest minute reads "ongoing at data end"
   while the month runs and "<month end> UTC (month end)" once it ended (`monthOpenEnd`). The formula is also published in
   `/api/meta` (`availability`, next to `slo`).
   Minutes come from `slo.RollupPackagesRange` (same classification, DegradedForMin warm-up minutes

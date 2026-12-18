@@ -203,21 +203,28 @@ a.comp-name:focus-visible::after { outline: 2px solid var(--ink); outline-offset
 
 /* past-incidents page */
 .incidents { border: 1px solid var(--line); border-bottom: none; margin-top: 8px; }
+/* One wrapping flex row: name + status, then time + duration. Side by side when
+   both fit (wide screens; same widths on every row, so they line up as columns),
+   the second part drops below when they do not. A statement always takes its own line. */
 .inc {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 28px;
   padding: 13px 16px; border-bottom: 1px solid var(--line);
   border-left: 3px solid var(--nd); background: var(--panel);
 }
+.inc > .inc-top { flex: 1 1 240px; min-width: 0; }
+.inc > .inc-bot { flex: 3 1 420px; min-width: 0; }
+.inc > .inc-statement { flex: 1 1 100%; }
 .inc[data-status="down"]     { border-left-color: var(--dn); }
 .inc[data-status="degraded"] { border-left-color: var(--deg); }
 .inc-top { display: flex; justify-content: space-between; align-items: baseline; }
 .inc-pkg { font-weight: 600; }
 .inc-bot {
-  display: flex; justify-content: space-between; align-items: baseline;
-  margin-top: 4px; color: var(--muted); font-size: 12px;
+  display: flex; justify-content: space-between; align-items: baseline; gap: 0 12px;
+  color: var(--muted); font-size: 12px;
 }
 .inc-dur { white-space: nowrap; }
 .inc-statement {
-  margin-top: 10px; padding: 10px 12px; background: var(--bg);
+  margin-top: 6px; padding: 10px 12px; background: var(--bg);
   border: 1px solid var(--line); border-radius: 3px;
 }
 .inc-statement p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--ink); }
@@ -346,6 +353,10 @@ a.plain:hover { text-decoration: underline; }
 .wk-name { font-weight: 600; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
 .wk-name:hover { text-decoration: underline; }
 .wk-up { margin-left: auto; font-weight: 600; }
+/* footnote mark after an availability figure: links to the SLA's definition */
+sup.fn { font-size: 9px; font-weight: 400; line-height: 0; margin-left: 1px; }
+sup.fn a { color: var(--muted); text-decoration: none; padding: 0 2px; }
+sup.fn a:hover { color: var(--ink); }
 /* always on its own line under the name and uptime, whatever the name length */
 .wk-cnt { flex-basis: 100%; color: var(--muted); font-size: 11px; }
 .mnav { font-size: 12px; margin: 10px 0 0; white-space: nowrap; overflow-x: auto; }
@@ -366,7 +377,6 @@ a.plain:hover { text-decoration: underline; }
 .s-deg { background: var(--deg); }
 .s-op { background: var(--op); }
 .s-nd { background: var(--nd); }
-.wk-legend i { display: inline-block; width: 8px; height: 12px; }
 @media (max-width: 500px) { .wk-bars { gap: 1px; } }
 @media (min-width: 700px) {
   .wk-row { display: grid; grid-template-columns: 250px 1fr; gap: 16px; align-items: center; }
@@ -375,3 +385,45 @@ a.plain:hover { text-decoration: underline; }
 
 /* -tags dev builds only (header [DEV] mark) */
 .dev-mark { color: #d32f2f; font-weight: 700; }
+
+/* Collapsed explanations (details.more): the help text stays in the page, for
+   readers who want it, search engines and screen readers, but is closed by default
+   so the data comes first. The summary is a bracket toggle like the header links. */
+details.more { margin: 0; }
+details.more > summary {
+  display: inline-block; cursor: pointer; list-style: none; user-select: none;
+  color: var(--muted); font-size: 12px;
+}
+details.more > summary::-webkit-details-marker { display: none; }
+details.more > summary::before { content: "[+] "; }
+details.more[open] > summary::before { content: "[\2212] "; }
+details.more > summary:hover { color: var(--ink); }
+details.more > summary:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.more-body {
+  margin: 8px 0 0; padding: 2px 0 2px 14px; border-left: 2px solid var(--line-strong);
+  color: var(--muted); font-size: 12px; line-height: 1.6;
+}
+.more-body p { margin: 6px 0; max-width: 76ch; }
+.more-body .keys { margin: 6px 0; }
+.more-body .about, .more-body .faq { margin-top: 0; border-top: none; padding-top: 0; }
+.more-body .metrics { margin-top: 8px; }
+/* The fold row: every page's toggles sit in one .more-row, between the main data
+   and what follows it (status page: under the cards; package page: card / chart;
+   weekly and monthly: bars / incidents, with the month selector on /monthly;
+   incidents: above the filter). The row alone sets the spacing, the same above and
+   below; nothing inside it has a margin. An open toggle takes the full width. */
+.more-row {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px;
+  margin: 14px 2px;
+}
+.more-row details.more { flex: 0 1 auto; }
+.more-row details.more[open] { flex-basis: 100%; }
+.more-row .mnav { margin: 0; flex: 0 1 auto; min-width: 0; }
+/* the row's bottom gap replaces the top margin of what follows (vertical margins
+   collapse, so only the ones larger than the row's need this) */
+.more-row + .metrics, .more-row + .banner { margin-top: 0; }
+/* with no intro above it, the legend keeps its distance from the header */
+.head + .legend, .lead + .legend { margin-top: 16px; }
+/* the stale warning, the one line weekly and monthly keep above the data */
+.lead { margin: 16px 2px 0; color: var(--muted); font-size: 12px; }
+.lead strong { color: var(--ink); }

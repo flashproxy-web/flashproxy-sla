@@ -24,9 +24,15 @@
   <div class="wrap">
     {{template "header" .}}
 
-    <section class="intro">
-      <p>Every downtime and degradation episode FlashProxy has recorded, newest first. Each is detected automatically by the open-source prober — a product is marked <strong>Down</strong> only when every vantage point fails the same minute, and <strong>Degraded</strong> when its best-vantage response time stays above the SLA threshold for {{.DegradedForMin}} consecutive minutes. Every event is committed to a public, signed, hash-chained <a href="/api/ledger">integrity ledger</a>, so this history is tamper-evident and independently verifiable. The same events are available as JSON from the <a href="/api/events">events API</a>.</p>
-    </section>
+    <div class="more-row">
+      <details class="more" id="how-to-read">
+        <summary>how incidents are detected</summary>
+        <div class="more-body">
+          <p>Every downtime and degradation episode FlashProxy has recorded, newest first. Each is detected automatically by the open-source prober — a product is marked <strong>Down</strong> only when every vantage point fails the same minute, and <strong>Degraded</strong> when its best-vantage response time stays above the SLA threshold for {{.DegradedForMin}} consecutive minutes. Every event is committed to a public, signed, hash-chained <a href="/api/ledger">integrity ledger</a>, so this history is tamper-evident and independently verifiable. The same events are available as JSON from the <a href="/api/events">events API</a>.</p>
+          <p>The list is computed from the public probe data by the same cross-vantage rollup that drives SLA credits, and is reproducible via <a href="/api/meta">/api/meta</a> + the public database.</p>
+        </div>
+      </details>
+    </div>
 
     {{if .Incidents}}
     {{if .Chips}}
@@ -56,11 +62,11 @@
       {{end}}
     </section>
     <p class="inc-empty" id="inc-empty" hidden>No incidents for the selected packages.</p>
-    <p class="inc-note"><span id="inc-count">{{.Total}} incident{{if ne .Total 1}}s{{end}}</span> in the last {{.WindowDays}} days &middot; computed from the public probe data by the same cross-vantage rollup that drives SLA credits &middot; reproducible via <a href="/api/meta">/api/meta</a> + the public database.</p>
+    <p class="inc-note"><span id="inc-count">{{.Total}} incident{{if ne .Total 1}}s{{end}}</span> in the last {{.WindowDays}} days.</p>
     {{else}}
     <div class="banner" data-status="operational">
       <span class="dot"></span>
-      <span class="banner-text">No incidents on record — 100% availability across the retained window.</span>
+      <span class="banner-text">No incidents in the last {{.WindowDays}} days.</span>
     </div>
     {{end}}
 

@@ -292,8 +292,7 @@ func TestMonthlyAvailabilityRunning(t *testing.T) {
 	}
 	body := wkGet(s, "/monthly/2026-12").Body.String()
 	for _, want := range []string{
-		`<span class="wk-up" title="Monthly Availability, (T &minus; I) / T: T = 44640 minutes, I = 4 down + &frac12; &times; 0 degraded minutes">99.991% (not final)</span>`,
-		"so far 99.967% &middot; 4 impact min (4 down, 0 degraded) &middot; coverage 0.0% of 12240 measured minutes",
+		`<span class="wk-up"><span title="Monthly Availability, (T &minus; I) / T: T = 44640 minutes, I = 4 down + &frac12; &times; 0 degraded minutes; so far 99.967% &middot; 4 impact min (4 down, 0 degraded) &middot; coverage 0.0% of 12240 measured minutes">99.991%</span><sup class="fn"><a href="/sla#monthly_availability" title="SLA Monthly Availability, not final until 2027-01-01 06:00 UTC" aria-label="SLA Monthly Availability, not final">1</a></sup></span>`,
 		"every minute of December 2026 (UTC, 44640 minutes)",
 		"a minute without monitoring data counts as available",
 		"The month is still running",
@@ -341,8 +340,8 @@ func TestMonthlyTemplateEnded(t *testing.T) {
 		if strings.Contains(body, "so far") || strings.Contains(body, "still running") {
 			t.Errorf("final %v: an ended month shows so-far text", c.final)
 		}
-		if c.final == strings.Contains(body, "(not final)") {
-			t.Errorf("final %v: row label (not final) present = %v", c.final, !c.final)
+		if c.final == strings.Contains(body, ", not final until") {
+			t.Errorf("final %v: footnote says not final = %v", c.final, !c.final)
 		}
 	}
 }
@@ -414,7 +413,7 @@ func TestMonthlyPastMonth(t *testing.T) {
 	}
 	for _, want := range []string{
 		"<title>FlashProxy SLA - December 2026</title>",
-		">99.991% (not final)</span>",
+		`>99.991%</span><sup class="fn"><a href="/sla#monthly_availability" title="SLA Monthly Availability, not final until 2027-01-01 06:00 UTC"`,
 		"4 impact min (4 down, 0 degraded) &middot; coverage 0.0% of the month",
 		"<strong>Not final until 2027-01-01 06:00 UTC.</strong>",
 		"Coverage is the share of the month",
@@ -700,10 +699,10 @@ func TestMonthlyEndedListsAllEvents(t *testing.T) {
 	if n := strings.Count(body, `class="inc"`); n != 25 {
 		t.Errorf("%d events listed, want all 25", n)
 	}
-	if !strings.Contains(body, `<p class="inc-note">25 events in October 2026</p>`) || strings.Contains(body, `<a href="/incidents">`) {
+	if !strings.Contains(body, `<p class="inc-note">25 incidents in October 2026.</p>`) || strings.Contains(body, `<a href="/incidents">`) {
 		t.Errorf("October: wrong event note, or a body link to /incidents (the header's is class=plain)")
 	}
-	if !strings.Contains(body, "Events here are cut at the edges of the month.</p>") {
+	if !strings.Contains(body, "Incidents here are cut at the edges of the month.</p>") {
 		t.Errorf("October: footer note")
 	}
 }
@@ -723,5 +722,51 @@ func TestMonthOpenEnd(t *testing.T) {
 	_, evs := buildRow(slo.PackageRollup{Package: "isp", Bars: bars}, Config{}, bucketMonth(bars, mDec, mJan, monthlyBlockMin), monthOpenEnd(mJan, time.Unix(mJan+3600, 0)))
 	if len(evs) != 1 || evs[0].End != "2027-01-01 00:00 UTC (month end)" || evs[0].Duration != "20m" {
 		t.Errorf("events %+v", evs)
+	}
+}
+
+// A running month lists its newest monthlyMaxEvents incidents; the note says how
+// many of how many are shown, points at /incidents only while the month overlaps
+// its window, and calls it the full list only while that window holds the whole
+// month.
+func TestMonthlyIncidentNoteCapped(t *testing.T) {
+	s := monthServer(t, time.Now)
+	d := &weeklyData{Events: make([]weeklyEvent, monthlyMaxEvents), EventsTotal: 51, OverallHasData: true}
+	for _, c := range []struct {
+		in, cover bool
+		want      string
+	}{
+		{true, true, `<p class="inc-note">Showing the newest 20 of 51 incidents in December 2026. Full list: <a href="/incidents">past incidents</a>.</p>`},
+		{true, false, `<p class="inc-note">Showing the newest 20 of 51 incidents in December 2026. Last 30 days: <a href="/incidents">past incidents</a>.</p>`},
+		{false, false, `<p class="inc-note">Showing the newest 20 of 51 incidents in December 2026.</p>`},
+	} {
+		v := monthlyView{weeklyData: d, Title: "December 2026", InIncidents: c.in, IncidentsCover: c.cover}
+		w := httptest.NewRecorder()
+		renderHTML(w, s.monthlyTmpl, v, weeklyCacheControl, "monthly")
+		if body := w.Body.String(); w.Code != http.StatusOK || !strings.Contains(body, c.want) {
+			t.Errorf("InIncidents %v, IncidentsCover %v: %d, lacks %s", c.in, c.cover, w.Code, c.want)
+		}
+	}
+}
+
+// /incidents covers the last 30 days, a 31-day month does not fit: the monthly
+// page stops calling it the full list an hour (its cache lifetime) before the
+// month's start leaves that window.
+func TestIncidentsCover(t *testing.T) {
+	dec := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	feb := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		start, now time.Time
+		want       bool
+	}{
+		{dec, time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC), true},
+		{dec, time.Date(2026, 12, 30, 23, 0, 0, 0, time.UTC), true},  // start + 30 d - 1 h: last covered render
+		{dec, time.Date(2026, 12, 30, 23, 0, 1, 0, time.UTC), false}, // a cached copy would outlive the window
+		{dec, time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC), false},
+		{feb, time.Date(2026, 2, 28, 23, 59, 0, 0, time.UTC), true}, // a 28-day month always fits
+	} {
+		if got := incidentsCover(c.start, c.now); got != c.want {
+			t.Errorf("start %s, now %s: %v, want %v", c.start.Format(time.DateOnly), c.now.Format(time.DateTime), got, c.want)
+		}
 	}
 }
