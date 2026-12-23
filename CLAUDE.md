@@ -75,7 +75,7 @@ Three binaries, strictly separated by what they touch:
   has `non_replicated_deduplication_window` (migration `003`; without it a timed-out-but-stored
   event insert is stored twice on retry). **Exactly one worker per vantage** (vantage = ledger stream key → single-writer keeps
   the chain fork-free). `"monitor": true` on one worker runs `monitorLoop` (SLO eval every
-  30s, debounced status-change events + Discord; a change to `down` pings @everyone) and, if `ledger_signing_key` is set, the
+  30s, debounced status-change events + Discord; a change to `down` pings @everyone, to `degraded` @here) and, if `ledger_signing_key` is set, the
   `checkpointLoop` that signs all chains' heads.
   **Restart reconciliation (KAN-254):** the monitor's state is in memory, so on the first
   observation of each package it reads the package's last `status_change` row from `sla.events`
