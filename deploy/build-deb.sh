@@ -121,15 +121,9 @@ build_sla_dev() {
   install -m 0644 config/website-dev.example.json "$root$PREFIX/website-dev.example.json"
   install -m 0644 "deploy/$UNIT" "$root/lib/systemd/system/$UNIT"
 
-  # Upgrades restart the dev site only if it is running; nothing touches sla-website.
-  cat >"$root/DEBIAN/postinst" <<'SH'
-#!/bin/sh
-set -e
-if [ -d /run/systemd/system ]; then
-  systemctl daemon-reload || true
-  systemctl try-restart sla-website-dev.service || true
-fi
-SH
+  # The package only puts files in place: whoever installs it (zest, dev/config)
+  # reloads systemd and restarts the site, so no postinst or postrm. dpkg runs
+  # prerm on upgrades too, with "upgrade"; only a removal stops the unit.
   cat >"$root/DEBIAN/prerm" <<'SH'
 #!/bin/sh
 set -e
@@ -137,12 +131,7 @@ if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
   systemctl disable --now sla-website-dev.service || true
 fi
 SH
-  cat >"$root/DEBIAN/postrm" <<'SH'
-#!/bin/sh
-set -e
-[ -d /run/systemd/system ] && systemctl daemon-reload || true
-SH
-  chmod 0755 "$root/DEBIAN/postinst" "$root/DEBIAN/prerm" "$root/DEBIAN/postrm"
+  chmod 0755 "$root/DEBIAN/prerm"
 
   write_control "$root" flashproxy-sla-dev "FlashProxy SLA monitor, DEV website" \
     "Test build of the status website (all-probes availability, red [DEV]" \

@@ -558,7 +558,12 @@ and website users read statements with no grant change.
   the previous binary.
 - **Packages:** the release's `flashproxy-sla_<v>_amd64.deb` installs the binaries and `web/` under
   `/opt/flashproxy/sla` (one unit, as required above); `deploy/build-deb.sh` builds both (one script,
-  `-p sla|sla-dev|all`, `-a amd64|arm64`; `make debs`, `make deb`, `make deb-dev`) locally. **Manual deploy:** `make build` in the repo, copy the binaries and `web/` to
+  `-p sla|sla-dev|all`, `-a amd64|arm64`; `make debs`, `make deb`, `make deb-dev`) locally. **Packages only
+  put files in place, they never reload systemd or restart a service** (zest in `dev/config` does, once,
+  after all packages are installed), so do not add a postinst or postrm: dpkg runs both on every upgrade.
+  The only script is the prerm of `flashproxy-sla-dev`, which stops and disables its unit on removal; dpkg
+  runs prerm on upgrades too, so it must check for `remove`. After an install by hand run
+  `systemctl daemon-reload` (the dev package ships a unit file) and restart the units yourself. **Manual deploy:** `make build` in the repo, copy the binaries and `web/` to
   `/opt/flashproxy/sla`, restart the unit. Website checklist (do not run unasked):
   1. Build the website binary (`make website`).
   2. Copy the whole `web/` directory, including `package.html.tmpl`, next to the binary.
