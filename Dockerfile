@@ -1,7 +1,9 @@
 # Builds origin + worker + website into one image; compose/Terraform pick one per
 # service. Cross-compiles via buildx (BUILDPLATFORM builder, TARGETARCH output) so
 # linux/arm64 (t4g) images build fast on an amd64 CI runner — Go just cross-compiles.
-FROM --platform=$BUILDPLATFORM golang:1.25 AS build
+# Same Go as go.mod's toolchain line (the image sets GOTOOLCHAIN=local, so that line
+# alone would not apply here); bump both together.
+FROM --platform=$BUILDPLATFORM golang:1.27.5 AS build
 ARG TARGETOS
 ARG TARGETARCH
 # The version the binaries carry (internal/version). .git is not in the build

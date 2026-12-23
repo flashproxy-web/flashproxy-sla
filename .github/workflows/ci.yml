@@ -20,9 +20,9 @@ jobs:
       # Let every leg finish: a cancelled leg shows as a failed run.
       fail-fast: false
       matrix:
-        # go.mod = the oldest supported toolchain; stable = what the box builds
-        # production with (/usr/local/go).
-        go: [go.mod, stable]
+        # oldest = go.mod's go line; pinned = its toolchain line, what production
+        # is built with. setup-go sets GOTOOLCHAIN=local, so oldest stays on 1.25.
+        go: [oldest, pinned]
     name: check (go ${{ matrix.go }})
     steps:
       # Actions are pinned to commit SHAs; Dependabot updates the SHA and the comment.
@@ -34,8 +34,8 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         id: setup-go
         with:
-          go-version-file: ${{ matrix.go == 'go.mod' && 'go.mod' || '' }}
-          go-version: ${{ matrix.go == 'stable' && 'stable' || '' }}
+          go-version-file: ${{ matrix.go == 'pinned' && 'go.mod' || '' }}
+          go-version: ${{ matrix.go == 'oldest' && '1.25' || '' }}
           cache: false
 
       # Stdlib only: there is no module cache. The build cache is keyed on the Go version
