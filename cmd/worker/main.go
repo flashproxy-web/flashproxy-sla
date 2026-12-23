@@ -537,8 +537,18 @@ func fireTransition(ctx context.Context, events *eventLog, discord *http.Client,
 		if extra != "" {
 			text = extra // raise announcement replaces the plain alert (it carries the top readings)
 		}
-		postDiscord(discord, cfg.Discord, text)
+		postDiscord(discord, cfg.Discord, pingOnDown(p.Status, text))
 	}
+}
+
+// pingOnDown adds @everyone to the post of a transition to down. No other status
+// pings. It pings because postDiscord sends no allowed_mentions (Discord's default
+// lets a webhook's mentions ping).
+func pingOnDown(status, text string) string {
+	if status != "down" {
+		return text
+	}
+	return text + " @everyone"
 }
 
 // checkpointLoop periodically signs the head of every chain (all vantages + events)
