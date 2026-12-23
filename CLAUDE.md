@@ -537,7 +537,7 @@ and website users read statements with no grant change.
   footer). The link goes to the GitHub release for a release build, else to the commit.
 - **Releases are built by GitHub Actions, not by hand.** Pushing a tag `v<MAJOR.MINOR.PATCH>[-pre]`
   runs `.github/workflows/release.yml`: vet + race tests on the tag, then `package.yml` builds both
-  debs (`flashproxy-sla`, `flashproxy-sla-dev`, amd64, Go stable), checks that every packaged binary's
+  debs (`flashproxy-sla`, `flashproxy-sla-dev`, amd64, `go.mod`'s toolchain), checks that every packaged binary's
   `-version` equals the tag, and the files plus `SHA256SUMS` are attached to the tag's GitHub release
   (created with generated notes, marked pre-release for a `-pre` tag, if it does not exist yet;
   re-uploads replace the files). `workflow_dispatch` with `tag` re-runs it for an existing tag.
