@@ -505,7 +505,7 @@ func monitorLoop(ctx context.Context, cfg Config, ch *chstore.Client) {
 			gctx, gcancel := context.WithTimeout(ctx, 10*time.Second)
 			for _, post := range gate.Tick(gctx) {
 				if cfg.Discord != "" {
-					postDiscord(discord, cfg.Discord, post.Text)
+					postDiscord(discord, cfg.Discord, post.Text, "")
 				}
 			}
 			gcancel()
@@ -537,21 +537,20 @@ func fireTransition(ctx context.Context, events *eventLog, discord *http.Client,
 		if extra != "" {
 			text = extra // raise announcement replaces the plain alert (it carries the top readings)
 		}
-		postDiscord(discord, cfg.Discord, withPing(p.Status, text))
+		postDiscord(discord, cfg.Discord, text, statusMention(p.Status))
 	}
 }
 
-// withPing adds the mention to a status-change post: @everyone for down, @here (only
-// members online now) for degraded, none for the rest. They ping because postDiscord
-// sends no allowed_mentions (Discord's default lets a webhook's mentions ping).
-func withPing(status, text string) string {
+// statusMention returns the mention a status-change post carries: @everyone for
+// down, @here (only members online now) for degraded, "" for the rest.
+func statusMention(status string) string {
 	switch status {
 	case "down":
-		return text + " @everyone"
+		return "@everyone"
 	case "degraded":
-		return text + " @here"
+		return "@here"
 	}
-	return text
+	return ""
 }
 
 // checkpointLoop periodically signs the head of every chain (all vantages + events)
@@ -604,8 +603,15 @@ func loadSigningKey(cfg Config) ed25519.PrivateKey {
 }
 
 // postDiscord posts an alert, retrying on 429/5xx with backoff and logging failures.
-func postDiscord(client *http.Client, webhook, content string) {
-	body, _ := json.Marshal(map[string]string{"content": content})
+// mention ("@everyone", "@here" or "") is appended to the text and allowed to ping:
+// without allowed_mentions a webhook post pings only users, never @everyone or @here.
+func postDiscord(client *http.Client, webhook, content, mention string) {
+	msg := map[string]any{"content": content}
+	if mention != "" {
+		msg["content"] = content + " " + mention
+		msg["allowed_mentions"] = map[string]any{"parse": []string{"everyone"}} // covers @here too
+	}
+	body, _ := json.Marshal(msg)
 	for attempt := 1; attempt <= 3; attempt++ {
 		req, err := http.NewRequest(http.MethodPost, webhook, bytes.NewReader(body))
 		if err != nil {
