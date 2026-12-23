@@ -21,7 +21,7 @@ make build                  # builds bin/{origin,worker,website,verify,keygen} (
 make origin|worker|website|verify|keygen   # one binary
 make vet                    # go vet ./...
 make test                   # go test ./...  (no tests: cmd/website, cmd/keygen, internal/model)
-make test-race              # go test -race ./...  (what CI runs, on go.mod's Go and on stable)
+make test-race              # go test -race ./...  (what CI runs, on Go 1.25 and on go.mod's toolchain)
 go test ./internal/slo -run TestEvaluator  # single test
 go run ./cmd/keygen         # generate the Ed25519 ledger-signing keypair
 
@@ -29,7 +29,9 @@ make up                     # docker compose: own ClickHouse + origin + website 
 make demo                   # adds a worker; needs ISP_PROXY_URL='http://user:pass@host:port'
 ```
 
-Dependency-free Go 1.25 (stdlib only — no `go.sum`, builds offline; the integrity ledger
+Dependency-free Go 1.25+ (stdlib only — no `go.sum`; go.mod's `toolchain` line pins the Go
+that builds production, an older local `go` downloads it once, then builds are offline;
+bump it together with the `Dockerfile` image; the integrity ledger
 uses `crypto/sha256` + `crypto/ed25519` from the stdlib, so the no-deps property holds).
 ClickHouse is reached over its HTTP interface, never a driver. No lint config beyond `go vet`.
 
