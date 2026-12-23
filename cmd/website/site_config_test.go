@@ -108,6 +108,7 @@ func TestPagesUseConfiguredHosts(t *testing.T) {
 		`"url":"https://status.example/sla"`,
 		`"url":"https://operator.example"`,
 		`the ClickHouse metrics database that powers status.example`,
+		`<li id="monthly_availability"><strong>Monthly Availability</strong>`, // target of the figures' footnote link
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("/sla lacks %s", want)

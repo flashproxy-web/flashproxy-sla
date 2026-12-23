@@ -492,7 +492,7 @@ func TestWeeklyRoute(t *testing.T) {
 		t.Errorf("Content-Type %q", ct)
 	}
 	body := w.Body.String()
-	for _, want := range []string{"<title>FlashProxy SLA - Last 7 Days</title>", `href="https://status.example/weekly"`, "No SLA events in the last 7 days.", "</html>"} {
+	for _, want := range []string{"<title>FlashProxy SLA - Last 7 Days</title>", `href="https://status.example/weekly"`, "No incidents in the last 7 days.", "</html>"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("warm body lacks %q", want)
 		}
@@ -609,7 +609,7 @@ func TestWeeklyTemplate(t *testing.T) {
 		`style="flex-grow:115"`, `style="flex-grow:5"`,
 		"2 down, 3 degraded",
 		"peak 1500 ms (limit 1000)", "no vantage reachable", "ongoing at data end", "at least 10m",
-		"5 events in the last 7 days",
+		"5 incidents in the last 7 days.",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body lacks %q", want)
@@ -620,7 +620,7 @@ func TestWeeklyTemplate(t *testing.T) {
 		t.Errorf("%d scripts loaded, want 2 (bars.js, weekly.js)", got)
 	}
 	// No month figure cached: no figure at all, never the 7-day percentage.
-	for _, not := range []string{`data-l="no data"`, "100.00%", "99.12%", `class="wk-up"`, "ZgotmplZ", "more, see", "No SLA events", "Refresh is failing", "All products"} {
+	for _, not := range []string{`data-l="no data"`, "100.00%", "99.12%", `class="wk-up"`, "ZgotmplZ", "Showing the newest", "No incidents in", "Refresh is failing", "All products"} {
 		if strings.Contains(body, not) {
 			t.Errorf("body contains %q", not)
 		}
@@ -628,13 +628,13 @@ func TestWeeklyTemplate(t *testing.T) {
 
 	// More events than listed.
 	body = render([]slo.PackageRollup{{Package: "resi", Bars: wkEventBars()}, {Package: "isp", Bars: wkEventBars()}})
-	if !strings.Contains(body, "10 events in the last 7 days") || !strings.Contains(body, "+ 2 more, see") || count(body, `class="inc"`) != 8 {
+	if !strings.Contains(body, `Showing the newest 8 of 10 incidents in the last 7 days. Full list: <a href="/incidents">past incidents</a>.`) || count(body, `class="inc"`) != 8 {
 		t.Errorf("event cap: %d event rows", count(body, `class="inc"`))
 	}
 
 	// No package has data.
 	body = render([]slo.PackageRollup{{Package: "isp", UptimePct: 100, Bars: wkBars(wkT0, weeklyWindowMin, "no_data")}})
-	if !strings.Contains(body, "No data for the last 7 days.") || strings.Contains(body, "No SLA events") || strings.Contains(body, "All products:") {
+	if !strings.Contains(body, "No data for the last 7 days.") || strings.Contains(body, "No incidents in") || strings.Contains(body, "All products:") {
 		t.Error("no-data page: wrong banner or a pooled figure")
 	}
 	// No packages at all.
@@ -664,7 +664,7 @@ func TestWeeklyTemplateNoWindow(t *testing.T) {
 		if !strings.Contains(body, "No data for the last 7 days.") || !strings.Contains(body, "Data as of ") {
 			t.Errorf("%s: no-data banner or data-as-of line missing", name)
 		}
-		for _, not := range []string{"1970", "window ends", "No SLA events", "All products:"} {
+		for _, not := range []string{"1970", "window ends", "No incidents in", "All products:"} {
 			if strings.Contains(body, not) {
 				t.Errorf("%s: body contains %q", name, not)
 			}
@@ -778,6 +778,7 @@ func TestWeeklyMonthFigure(t *testing.T) {
 		`title="Monthly Availability, December 2026 (not final): (T &minus; I) / T, T = 44640 minutes, I = 4 down + &frac12; &times; 0 degraded minutes"`,
 		`<a href="/monthly/2026-12" class="plain">December 2026</a>`,
 		"Month data as of 2026-12-09 12:00 UTC.",
+		`>Dec 99.991%</span><sup class="fn"><a href="/sla#monthly_availability" title="SLA Monthly Availability, December 2026, not final" aria-label="SLA Monthly Availability, not final">1</a></sup></span>`,
 		`aria-label="Availability of ISP, last 7 days; December 2026 99.991%"`,
 	} {
 		if !strings.Contains(body, want) {

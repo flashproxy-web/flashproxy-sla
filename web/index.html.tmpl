@@ -24,11 +24,6 @@
   <div class="wrap">
     {{template "header" .}}
 
-    <section class="intro">
-      <p>Live uptime and latency for the FlashProxy proxy network — Shared ISP (USA &amp; EU), Datacenter, IPv6 Datacenter, and IPv6 Residential proxies. Every number on this page is recorded by an open-source prober that measures each product continuously from multiple global vantage points.</p>
-      <p class="sla-cta">Backed by our <a href="/sla">100% Uptime SLA</a> — automatic compensation for any downtime, independently verifiable from the open-source code and public metrics database.</p>
-    </section>
-
     <div class="banner" id="banner" data-status="{{.OverallStatus}}">
       <span class="dot"></span>
       <span class="banner-text" id="banner-text">{{.OverallLabel}}</span>
@@ -56,27 +51,42 @@
       {{end}}
     </section>
 
-    <section class="metrics" id="public-access">
-      <div class="metrics-head"><span>public read-only data access</span></div>
-      <div id="public-box" class="public-box">loading…</div>
-    </section>
+    <div class="more-row">
+      <details class="more" id="about-page">
+        <summary>about this page</summary>
+        <div class="more-body">
+          <section>
+            <p>Live uptime and latency for the FlashProxy proxy network — Shared ISP (USA &amp; EU), Datacenter, IPv6 Datacenter, and IPv6 Residential proxies. Every number on this page is recorded by an open-source prober that measures each product continuously from multiple global vantage points.</p>
+            <p class="sla-cta">Backed by our <a href="/sla">100% Uptime SLA</a> — automatic compensation for any downtime, independently verifiable from the open-source code and public metrics database.</p>
+          </section>
 
-    <section class="about">
-      <h2>About FlashProxy</h2>
-      <p>FlashProxy provides high-performance HTTP and SOCKS5 proxies with Shared ISP, Datacenter, IPv6 Datacenter, and IPv6 Residential IP options. This page reports the real-time health of that network.</p>
-      <h2>What this page measures</h2>
-      <p>For each product and vantage, the prober measures the <strong>response time</strong> — the round-trip a packet takes through the proxy to the nearest destination and back — plus the proxy's connect-establishment, gateway network round-trip (TCP connect RTT), throughput on streaming and large-object downloads, high-frequency small-payload connection setup, broad scraping reachability across many destinations, long-session stability, and a direct no-proxy baseline — so the proxy's overhead over the raw network is visible at a glance. Every recorded measurement is committed to a public, signed, hash-chained integrity ledger so the data is tamper-evident.</p>
-    </section>
+          <section class="about">
+            <h2>About FlashProxy</h2>
+            <p>FlashProxy provides high-performance HTTP and SOCKS5 proxies with Shared ISP, Datacenter, IPv6 Datacenter, and IPv6 Residential IP options. This page reports the real-time health of that network.</p>
+            <h2>What this page measures</h2>
+            <p>For each product and vantage, the prober measures the <strong>response time</strong> — the round-trip a packet takes through the proxy to the nearest destination and back — plus the proxy's connect-establishment, gateway network round-trip (TCP connect RTT), throughput on streaming and large-object downloads, high-frequency small-payload connection setup, broad scraping reachability across many destinations, long-session stability, and a direct no-proxy baseline — so the proxy's overhead over the raw network is visible at a glance. Every recorded measurement is committed to a public, signed, hash-chained integrity ledger so the data is tamper-evident.</p>
+          </section>
 
-    <section class="faq">
-      <h2>Frequently asked questions</h2>
-      <h3>Is FlashProxy up right now?</h3>
-      <p>Overall status is <strong>{{.OverallLabel}}</strong> as of {{.Updated}}. Per-product status is listed above and refreshes live in your browser.</p>
-      <h3>What proxy products does FlashProxy offer?</h3>
-      <p>Shared ISP proxies (USA and EU), Datacenter proxies, IPv6 Datacenter proxies, and IPv6 Residential proxies — all over HTTP and SOCKS5.</p>
-      <h3>How is uptime and latency measured?</h3>
-      <p>Synthetic probes run continuously from {{.VantageCount}} global vantage points ({{.VantagesText}}), measuring round-trip response time, gateway network round-trip (TCP connect RTT), throughput, success rate, and a direct no-proxy baseline for every product. The methodology and code are open source and fully reproducible.</p>
-    </section>
+          <section class="faq">
+            <h2>Frequently asked questions</h2>
+            <h3>Is FlashProxy up right now?</h3>
+            <p>Overall status is <strong>{{.OverallLabel}}</strong> as of {{.Updated}}. Per-product status is listed above and refreshes live in your browser.</p>
+            <h3>What proxy products does FlashProxy offer?</h3>
+            <p>Shared ISP proxies (USA and EU), Datacenter proxies, IPv6 Datacenter proxies, and IPv6 Residential proxies — all over HTTP and SOCKS5.</p>
+            <h3>How is uptime and latency measured?</h3>
+            <p>Synthetic probes run continuously from {{.VantageCount}} global vantage points ({{.VantagesText}}), measuring round-trip response time, gateway network round-trip (TCP connect RTT), throughput, success rate, and a direct no-proxy baseline for every product. The methodology and code are open source and fully reproducible.</p>
+          </section>
+        </div>
+      </details>
+      <details class="more" id="public-data">
+        <summary>public read-only data access</summary>
+        <div class="more-body">
+          <section class="metrics" id="public-access">
+            <div id="public-box" class="public-box">loading…</div>
+          </section>
+        </div>
+      </details>
+    </div>
 
     {{template "footer" .}}
   </div>
