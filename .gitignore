@@ -6,6 +6,7 @@
 /prober
 /worker
 /website
+/verify
 
 # Real (non-example) configs — secrets / live endpoints.
 # Only *.example.json is committed.
