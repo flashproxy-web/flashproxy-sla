@@ -34,19 +34,21 @@ func serve(s *server, path string) *httptest.ResponseRecorder {
 	return w
 }
 
-// checkErrorHeaders asserts an error response: the code, Cache-Control exactly
-// no-store, no max-age, no ClickHouse text, no cookie or Vary.
+// checkErrorHeaders asserts an error that cost no query: the code, Cache-Control
+// exactly no-store, no ClickHouse text, no cookie or Vary.
 func checkErrorHeaders(t *testing.T, path string, w *httptest.ResponseRecorder, code int) {
+	t.Helper()
+	checkErrorCache(t, path, w, code, "no-store")
+}
+
+// checkErrorCache asserts an error response with the given Cache-Control.
+func checkErrorCache(t *testing.T, path string, w *httptest.ResponseRecorder, code int, want string) {
 	t.Helper()
 	if w.Code != code {
 		t.Errorf("%s: code = %d, want %d", path, w.Code, code)
 	}
-	cc := w.Header().Get("Cache-Control")
-	if cc != "no-store" {
-		t.Errorf("%s: Cache-Control = %q, want no-store", path, cc)
-	}
-	if strings.Contains(cc, "max-age") || strings.Contains(cc, "public") {
-		t.Errorf("%s: cacheable error: %q", path, cc)
+	if cc := w.Header().Get("Cache-Control"); cc != want {
+		t.Errorf("%s: Cache-Control = %q, want %q", path, cc, want)
 	}
 	if strings.Contains(w.Body.String(), "DB::Exception") {
 		t.Errorf("%s: ClickHouse error text leaked: %q", path, w.Body.String())
@@ -54,8 +56,9 @@ func checkErrorHeaders(t *testing.T, path string, w *httptest.ResponseRecorder, 
 	checkNoCookieVary(t, w)
 }
 
-// Every query failing: every ClickHouse-backed route answers 502 (/healthz 503)
-// with no-store, never a degraded 200 or a cacheable error.
+// Every query failing: every ClickHouse-backed route answers 502, kept for a minute
+// so the failing query is not repeated by every request, and /incidents, the
+// heaviest one, for five. /healthz is a 503 that no cache may hold.
 func TestErrorCacheHeadersQueryFailure(t *testing.T) {
 	s := chromeServer(t)
 	chStub(t, s, chFailAll)
@@ -63,10 +66,11 @@ func TestErrorCacheHeadersQueryFailure(t *testing.T) {
 		"/", "/sla", "/llms.txt",
 		"/api/status", "/api/overview", "/api/events", "/api/ledger",
 		"/api/series?package=datacenter", "/api/scenarios?package=datacenter",
-		"/datacenter", "/incidents",
+		"/datacenter",
 	} {
-		checkErrorHeaders(t, path, serve(s, path), http.StatusBadGateway)
+		checkErrorCache(t, path, serve(s, path), http.StatusBadGateway, "public, max-age=60")
 	}
+	checkErrorCache(t, "/incidents", serve(s, "/incidents"), http.StatusBadGateway, "public, max-age=300")
 	checkErrorHeaders(t, "/healthz", serve(s, "/healthz"), http.StatusServiceUnavailable)
 }
 
@@ -115,16 +119,11 @@ func TestUnknownPackageNegativeCache(t *testing.T) {
 	checkNoCookieVary(t, w)
 }
 
-// A failing lookup on a package path is a 502 with exactly no-store, never the
-// negative-cache header.
-func TestUnknownPackageLookupErrorNoStore(t *testing.T) {
+// A failing lookup on a package path is a 502, not the 404 of an unknown package.
+func TestUnknownPackageLookupError(t *testing.T) {
 	s := chromeServer(t)
 	chStub(t, s, chFailAll)
-	w := serve(s, "/unknownpkg")
-	checkErrorHeaders(t, "/unknownpkg", w, http.StatusBadGateway)
-	if got := w.Header().Get("Cache-Control"); got != "no-store" {
-		t.Errorf("Cache-Control = %q, want exactly no-store", got)
-	}
+	checkErrorCache(t, "/unknownpkg", serve(s, "/unknownpkg"), http.StatusBadGateway, "public, max-age=60")
 }
 
 // Success keeps its cache headers; an empty but successful rollup still renders.
@@ -150,7 +149,7 @@ func TestSuccessCacheHeaders(t *testing.T) {
 	}
 }
 
-// A template that writes some bytes and then fails: 502 no-store, no partial page.
+// A template that writes some bytes and then fails: 502, kept for a minute, no partial page.
 func TestErrorCacheHeadersRenderError(t *testing.T) {
 	bad := func() *template.Template {
 		return template.Must(template.New("x").Parse(`partial {{.NoSuchField}}`))
@@ -159,7 +158,7 @@ func TestErrorCacheHeadersRenderError(t *testing.T) {
 	s.tmpl, s.slaTmpl, s.pkgTmpl, s.weeklyTmpl, s.monthlyTmpl = bad(), bad(), bad(), bad(), bad()
 	for _, path := range []string{"/", "/sla", "/datacenter", "/weekly", "/monthly/2026-11"} {
 		w := serve(s, path)
-		checkErrorHeaders(t, path, w, http.StatusBadGateway)
+		checkErrorCache(t, path, w, http.StatusBadGateway, "public, max-age=60")
 		if strings.Contains(w.Body.String(), "partial") {
 			t.Errorf("%s: partial page written on render error: %q", path, w.Body.String())
 		}
@@ -167,8 +166,8 @@ func TestErrorCacheHeadersRenderError(t *testing.T) {
 }
 
 // The package lookup succeeds but the chip rollup fails: the best-effort page
-// still renders (200), but it is never stored.
-func TestPackageRollupFailureNoStore(t *testing.T) {
+// still renders (200), kept only as long as an error.
+func TestPackageRollupFailure(t *testing.T) {
 	s := chromeServer(t)
 	chStub(t, s, func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Query().Get("query"), "SELECT 1 AS ok") {
@@ -181,8 +180,8 @@ func TestPackageRollupFailureNoStore(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("code = %d, want 200: %s", w.Code, w.Body.String())
 	}
-	if got := w.Header().Get("Cache-Control"); got != "no-store" {
-		t.Errorf("Cache-Control = %q, want no-store", got)
+	if got := w.Header().Get("Cache-Control"); got != "public, max-age=60" {
+		t.Errorf("Cache-Control = %q, want public, max-age=60", got)
 	}
 	if !strings.Contains(w.Body.String(), "</html>") {
 		t.Errorf("page not complete")

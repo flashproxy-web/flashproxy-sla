@@ -12,7 +12,7 @@ import (
 )
 
 // /incidents is cached only by the CDN: a rendered page carries
-// incidentsCacheControl, a failure carries no-store and never the success value.
+// incidentsCacheControl, a failure incidentsErrorCacheControl, longer because its query is heavy.
 func TestIncidentsCacheHeaders(t *testing.T) {
 	t.Run("ok", func(t *testing.T) {
 		s := chromeServer(t)
@@ -40,8 +40,8 @@ func TestIncidentsCacheHeaders(t *testing.T) {
 		if w.Code != http.StatusBadGateway {
 			t.Errorf("code = %d, want 502", w.Code)
 		}
-		if got := w.Header().Get("Cache-Control"); got != "no-store" {
-			t.Errorf("Cache-Control = %q, want no-store", got)
+		if got := w.Header().Get("Cache-Control"); got != "public, max-age=300" {
+			t.Errorf("Cache-Control = %q, want public, max-age=300", got)
 		}
 		if strings.Contains(w.Body.String(), "DB::Exception") {
 			t.Errorf("ClickHouse error text leaked: %q", w.Body.String())
@@ -58,8 +58,8 @@ func TestIncidentsCacheHeaders(t *testing.T) {
 		if w.Code != http.StatusBadGateway {
 			t.Errorf("code = %d, want 502", w.Code)
 		}
-		if got := w.Header().Get("Cache-Control"); got != "no-store" {
-			t.Errorf("Cache-Control = %q, want no-store", got)
+		if got := w.Header().Get("Cache-Control"); got != "public, max-age=300" {
+			t.Errorf("Cache-Control = %q, want public, max-age=300", got)
 		}
 		if strings.Contains(w.Body.String(), "partial") {
 			t.Errorf("partial page written on render error: %q", w.Body.String())

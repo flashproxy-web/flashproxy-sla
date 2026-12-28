@@ -235,16 +235,16 @@ not cached; the ClickHouse hostname must never be). It caches by the origin head
   failure. Responses that do send a header (e.g. `public, max-age=300` on a package page) follow it
   either way. Same rule, Browser TTL **"Respect origin"** (API `browser_ttl.mode: respect_origin`):
   left unset it follows the zone's Browser Cache TTL, which can raise a browser's TTL above the
-  origin `max-age`. Error responses are `no-store` and must not be cached,
-  with one deliberate exception: an unknown package (a valid single-segment name with no rows) is a 404
-  with `public, max-age=60` (`negativeCacheControl`), a negative answer meant to be cached briefly. Do not
-  add a rule that forces 404s to bypass the cache or that overrides this header; honouring the origin
-  header already gives both behaviours.
+  origin `max-age`. An error that cost a ClickHouse query is meant to be cached: 502
+  `public, max-age=60` (`queryErrorCacheControl`), `/incidents` 300 (`incidentsErrorCacheControl`), and an
+  unknown package (a valid single-segment name with no rows) 404 `public, max-age=60`
+  (`negativeCacheControl`). Every other error is `no-store`. Do not add a rule that forces errors to bypass
+  the cache or that overrides these headers; honouring the origin header already gives both behaviours.
 - Check afterwards: `curl -sI https://<public-host>/<package>` twice, for a package that has probe
   rows. Both responses must be `HTTP 200` with `cache-control: public, max-age=300`, and the second
   must show `cf-cache-status: HIT` with an `age:` header. A `HIT` on a 404 proves nothing (an unknown
   package is a cacheable 404, see below). A 200 that is not a `HIT` is not always a failure: `no-cache`
-  means the chip rollup succeeded but had no vantages for the package, and only `no-store` means the
+  means the chip rollup succeeded but had no vantages for the package, and `max-age=60` means the
   rollup query failed. `no-store` is never stored. `no-cache` may be: with Origin Cache Control on
   (Cloudflare's default on Free, Pro and Business plans) Cloudflare stores the response and revalidates
   it on every request, so it shows `REVALIDATED` or `EXPIRED`, not `BYPASS`, and that is not a cache
@@ -308,16 +308,16 @@ not cached; the ClickHouse hostname must never be). It caches by the origin head
   `/robots.txt`, `/sitemap.xml`, `/llms.txt`. Only `/app.js`, `/style.css`, `/favicon.svg` are served
   as files (`no-cache, no-store, must-revalidate`; errors `no-store`); templates are never served. Any other single
   path segment matching `pkgRe` (`^[a-zA-Z0-9_.-]{1,64}$`) gets one primary-key-style lookup in
-  `probe_raw` (last 7 days): found = page; unknown package = 404 with `public, max-age=60` (negative answer, short TTL so a new package appears within a minute); other 404s and every other error stay `no-store`. Two-segment paths, trailing slashes, names starting with `.`
+  `probe_raw` (last 7 days): found = page; unknown package = 404 with `public, max-age=60` (negative answer, short TTL so a new package appears within a minute); other 404s are `no-store`; a failed lookup is a 502 with `public, max-age=60`. Two-segment paths, trailing slashes, names starting with `.`
   and names ending in `.tmpl` are 404 (no lookup). **Old-key redirect:** a request for `/<alt>`
   (an alt of the `packages` list that is not also a short key) returns `302` to `/<short>` with
   `Cache-Control: no-cache`, before any lookup. Website only.
 - **Cache headers.** `/api/overview` `public, max-age=14`; `/api/series` and `/api/scenarios`
-  `public, max-age=29` (success only); every error response is `no-store`, never cacheable, except an unknown package (404 `public, max-age=60`, a negative answer with a short TTL); package page `public, max-age=300` when its
-  vantage chips loaded, `no-cache` when the rollup had no chips for it, `no-store` (still 200) when the chip
+  `public, max-age=29` (success). **Errors:** one that cost a query is kept, so a failing ClickHouse is not asked again by every request: any failed query or page render 502 `public, max-age=60`, `/incidents` 300 (its query is the heaviest), unknown package 404 `public, max-age=60`; one that cost none (400, other 404s, warming up 503) and `/healthz` are `no-store`. A new handler that queries answers errors with `queryError` or `s.fail`, never `httpError`. Package page `public, max-age=300` when its
+  vantage chips loaded, `no-cache` when the rollup had no chips for it, `public, max-age=60` (still 200) when the chip
   rollup query failed; other JSON endpoints `no-cache`. Also set in code: `/` `max-age=30`,
-  `/sla` 300 (query or render failure = 502 `no-store`, no degraded 200 page), `/incidents`
-  `public, max-age=60, s-maxage=60` (no in-process cache; failure = 502 `no-store`). `/weekly` stale
+  `/sla` 300 (query or render failure = 502, no degraded 200 page), `/incidents`
+  `public, max-age=60, s-maxage=60` (no in-process cache; failure = 502 with `max-age=300`). `/weekly` stale
   (refresh failing) is served 200 `no-store`; cold start 503 `no-store` + Retry-After 15. Pages are rendered
   into a buffer first (`renderHTML`). No cookies, no `Vary`. Cloudflare caches by them (Cache Rule above).
 - **Timers (`web/app.js`).** The index refreshes `/api/overview` every 15 s; the detail page refreshes
@@ -334,7 +334,6 @@ not cached; the ClickHouse hostname must never be). It caches by the origin head
   built yet 503 + Retry-After 15 (an older month is built after its first request). Without `month` the answer
   changes at the month's turn, so it never gets the long header. A block's `availability_pct` is the running Monthly Availability at its end, never a
   short-window percentage. The newest block excludes the minute in progress, so the blocks add up to `month`.
-  Written for the customer dashboard's Proxy Health page (flash-platform `apps/api/src/proxy-health`).
 - **`/incidents`**: one toggle chip per package; dimmed = not in the filter, highlighted = in it, several
   may be on, none on = all rows. Filtering is client-side on each row's `data-pkg`. `?package=` is read
   by the JS and used only if it matches a chip; the server ignores it. Chips are sorted down first, then
