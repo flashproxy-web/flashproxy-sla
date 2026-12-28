@@ -336,6 +336,7 @@ func degradedForMin(cfg Config) int {
 func (s *server) routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/overview", s.handleOverview)
+	mux.HandleFunc("/api/monthly", s.handleMonthlyAPI)
 	mux.HandleFunc("/api/status", s.handleStatus)
 	mux.HandleFunc("/api/series", s.handleSeries)
 	mux.HandleFunc("/api/scenarios", s.handleScenarios)
