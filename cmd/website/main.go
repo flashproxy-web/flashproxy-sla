@@ -452,21 +452,33 @@ func loadConfig(p string) Config {
 	return c
 }
 
-// errorCacheControl is the Cache-Control of every error response: no browser
-// or CDN may keep an error, so the next request asks the origin again.
+// errorCacheControl is the Cache-Control of an error that cost no query (a bad
+// parameter, a page not served, data still warming up) and of /healthz: no
+// browser or CDN may keep it, so the next request asks the origin again.
 const errorCacheControl = "no-store"
+
+// queryErrorCacheControl is the Cache-Control of an error that did cost a query.
+// The CDN keeps it for a minute, so a failing ClickHouse is not asked again by
+// every request. A heavier query has a longer one (incidentsErrorCacheControl).
+const queryErrorCacheControl = "public, max-age=60"
 
 // negativeCacheControl is the Cache-Control of the unknown-package 404: a
 // negative answer that may be cached briefly, so a package that starts
 // reporting data appears within a minute.
 const negativeCacheControl = "public, max-age=60"
 
-// httpError is http.Error with Cache-Control: no-store. Every error response of
-// the site goes through it (or notFound), so none can carry a max-age; the one
-// exception is unknownPackage (negativeCacheControl).
+// httpError is http.Error with Cache-Control: no-store, for an error that cost no
+// query. One that did goes through queryError (or unknownPackage).
 func httpError(w http.ResponseWriter, msg string, code int) {
 	w.Header().Set("Cache-Control", errorCacheControl)
 	http.Error(w, msg, code)
+}
+
+// queryError is the 502 of a request that has already queried ClickHouse, with
+// the negative cache time its query deserves.
+func queryError(w http.ResponseWriter, msg, cacheControl string) {
+	w.Header().Set("Cache-Control", cacheControl)
+	http.Error(w, msg, http.StatusBadGateway)
 }
 
 // errorNoStoreWriter sets Cache-Control: no-store on any error status. It wraps
@@ -497,17 +509,23 @@ func unknownPackage(w http.ResponseWriter) {
 // ClickHouse SQL/schema/hostnames to the public.
 func (s *server) fail(w http.ResponseWriter, where string, err error) {
 	log.Printf("%s: %v", where, err)
-	httpError(w, "upstream query failed", http.StatusBadGateway)
+	queryError(w, "upstream query failed", queryErrorCacheControl)
 }
 
 // renderHTML executes tmpl into a buffer first, so the success headers are set
 // only on a complete page. A render error is logged and answered with a 502
-// (no-store, generic body); no partial page is written.
+// (queryErrorCacheControl: most pages have queried by then, generic body); no
+// partial page is written.
 func renderHTML(w http.ResponseWriter, tmpl *template.Template, data any, cacheControl, where string) {
+	renderHTMLOr(w, tmpl, data, cacheControl, queryErrorCacheControl, where)
+}
+
+// renderHTMLOr is renderHTML with the Cache-Control of the 502.
+func renderHTMLOr(w http.ResponseWriter, tmpl *template.Template, data any, cacheControl, errCacheControl, where string) {
 	var buf bytes.Buffer
 	if err := tmpl.Execute(&buf, data); err != nil {
 		log.Printf("render %s: %v", where, err)
-		httpError(w, "page temporarily unavailable", http.StatusBadGateway)
+		queryError(w, "page temporarily unavailable", errCacheControl)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -958,8 +976,9 @@ func (s *server) handlePackage(w http.ResponseWriter, r *http.Request, pkg strin
 	cc := "public, max-age=300"
 	switch {
 	case rollupErr != nil:
-		// Degraded best-effort page (the rollup failed): 200, but never stored.
-		cc = errorCacheControl
+		// Degraded best-effort page: the rollup failed, so it is kept as
+		// briefly as an error of that query.
+		cc = queryErrorCacheControl
 	case len(d.Vantages) == 0:
 		// The rollup had nothing for this package: revalidate, do not keep the
 		// chip-less page.
@@ -1116,8 +1135,12 @@ const incidentsQueryTimeout = 25 * time.Second
 // request queries ClickHouse, and the CDN (Cloudflare) caches the 200 response.
 // The data changes minute by minute (ongoing incidents, durations), so 60 s is
 // the freshness target for browsers (max-age) and shared caches (s-maxage).
-// Errors carry errorCacheControl (no-store), like every error of the site.
 const incidentsCacheControl = "public, max-age=60, s-maxage=60"
+
+// incidentsErrorCacheControl is the Cache-Control of a failed /incidents. Its query
+// reads the whole window and may run for incidentsQueryTimeout, the heaviest of any
+// request, so a failure is kept longer than a page.
+const incidentsErrorCacheControl = "public, max-age=300"
 
 // buildIncidents enumerates Down/Degraded incidents over the window (rolled up in
 // ClickHouse from probe_raw by the published cross-vantage SLA contract), newest
@@ -1287,8 +1310,7 @@ func bestStatement(stmts []statementRow, pkg string, start, end int64) *statemen
 
 // handleIncidents renders the page into a buffer first (renderHTML), so the
 // success Cache-Control is set only on a complete page; a query or render
-// failure is a 502 with no-store (and a generic body), never a cacheable empty
-// page.
+// failure is a 502 with a generic body, never an empty page.
 func (s *server) handleIncidents(w http.ResponseWriter, r *http.Request) {
 	d, err := s.buildIncidents(r)
 	if err != nil {
@@ -1296,11 +1318,11 @@ func (s *server) handleIncidents(w http.ResponseWriter, r *http.Request) {
 		incidentsError(w)
 		return
 	}
-	renderHTML(w, s.incTmpl, d, incidentsCacheControl, "incidents")
+	renderHTMLOr(w, s.incTmpl, d, incidentsCacheControl, incidentsErrorCacheControl, "incidents")
 }
 
 func incidentsError(w http.ResponseWriter) {
-	httpError(w, "incidents temporarily unavailable", http.StatusBadGateway)
+	queryError(w, "incidents temporarily unavailable", incidentsErrorCacheControl)
 }
 
 // handleReady is a readiness probe: it confirms ClickHouse is reachable (cached for
