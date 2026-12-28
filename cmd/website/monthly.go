@@ -232,34 +232,23 @@ func (s *server) handleMonthlyRedirect(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, monthPath(monthStart(s.monthly.clock())), http.StatusFound)
 }
 
-// handleMonthly serves /monthly/YYYY-MM from the caches. It never queries. A
-// month outside [first month with data, current month] or malformed is a 404; a
-// month in range that is not cached yet (after a start, the month's turn, or the
-// first request for an older month) answers "warming up". While the first month
-// with data is not known yet, an earlier month within the retention answers
-// "warming up" too.
-func (s *server) handleMonthly(w http.ResponseWriter, r *http.Request) {
-	seg := strings.TrimPrefix(r.URL.Path, "/monthly/")
-	now := s.monthly.clock()
-	if !monthPathRe.MatchString(seg) {
-		notFound(w)
-		return
+// parseMonth reads a strict YYYY-MM (UTC).
+func parseMonth(v string) (time.Time, bool) {
+	if !monthPathRe.MatchString(v) {
+		return time.Time{}, false
 	}
-	start, err := time.Parse(monthlyPathFmt, seg)
-	if err != nil {
-		notFound(w)
-		return
-	}
+	t, err := time.Parse(monthlyPathFmt, v)
+	return t, err == nil
+}
+
+// monthData is the cached month starting at start, for the page and the API. served
+// is false for a month outside the served range (a 404). d is nil while a served
+// month is not cached yet (a 503); a past one is then built on the next tick.
+func (s *server) monthData(start, now time.Time) (d *weeklyData, served bool) {
 	lo, cur, known := s.monthRange(now)
-	switch {
-	case start.After(cur):
-		notFound(w)
-		return
-	case start.Before(lo) && (known || start.Before(retentionStart(now))):
-		notFound(w)
-		return
+	if start.After(cur) || (start.Before(lo) && (known || start.Before(retentionStart(now)))) {
+		return nil, false
 	}
-	var d *weeklyData
 	ok := false
 	if start.Equal(cur) {
 		d, ok = s.monthly.get()
@@ -271,9 +260,34 @@ func (s *server) handleMonthly(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !ok || d.MonthStart != start.Unix() {
+		return nil, true
+	}
+	return d, true
+}
+
+// handleMonthly serves /monthly/YYYY-MM from the caches. It never queries. A
+// month outside [first month with data, current month] or malformed is a 404; a
+// month in range that is not cached yet (after a start, the month's turn, or the
+// first request for an older month) answers "warming up". While the first month
+// with data is not known yet, an earlier month within the retention answers
+// "warming up" too.
+func (s *server) handleMonthly(w http.ResponseWriter, r *http.Request) {
+	now := s.monthly.clock()
+	start, ok := parseMonth(strings.TrimPrefix(r.URL.Path, "/monthly/"))
+	if !ok {
+		notFound(w)
+		return
+	}
+	d, served := s.monthData(start, now)
+	if !served {
+		notFound(w)
+		return
+	}
+	if d == nil {
 		warmingUp(w)
 		return
 	}
+	lo, cur, _ := s.monthRange(now)
 	path := monthPath(start)
 	title := start.Format(monthlyTitleFmt)
 	ld, _ := json.Marshal([]map[string]string{{

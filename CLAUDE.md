@@ -328,11 +328,13 @@ not cached; the ClickHouse hostname must never be). It caches by the origin head
   decimals, `final`, impact/down/degraded/total/elapsed minutes, `data_end`), omitted while there is
   none: nothing cached for the current month and the window not reaching the month's start, or a gap
   between the cached month and the window (the monthly refresh failing for over ~85 min).
-- **`/api/monthly`** (`cmd/website/monthly_api.go`): the current month from the same cache as
-  `/monthly/YYYY-MM`, never a query; `public, max-age=60`, stale 200 `no-store`, not built yet 503 `no-store` +
-  Retry-After 15. A block's `availability_pct` is the running Monthly Availability at its end, never a
+- **`/api/monthly`** (`cmd/website/monthly_api.go`): the current month, or `?month=YYYY-MM`, from the same
+  caches as `/monthly/YYYY-MM` (`monthData`, so the same months), never a query. `public, max-age=60`, a final
+  month `max-age=86400`, stale 200 `no-store`; errors `no-store`: malformed month 400, month not served 404, not
+  built yet 503 + Retry-After 15 (an older month is built after its first request). Without `month` the answer
+  changes at the month's turn, so it never gets the long header. A block's `availability_pct` is the running Monthly Availability at its end, never a
   short-window percentage. The newest block excludes the minute in progress, so the blocks add up to `month`.
-  Written for the customer dashboard's Proxy Health graph (flash-platform `apps/api/src/proxy-health`).
+  Written for the customer dashboard's Proxy Health page (flash-platform `apps/api/src/proxy-health`).
 - **`/incidents`**: one toggle chip per package; dimmed = not in the filter, highlighted = in it, several
   may be on, none on = all rows. Filtering is client-side on each row's `data-pkg`. `?package=` is read
   by the JS and used only if it matches a chip; the server ignores it. Chips are sorted down first, then
