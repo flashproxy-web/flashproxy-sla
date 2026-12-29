@@ -334,6 +334,9 @@ not cached; the ClickHouse hostname must never be). It caches by the origin head
   built yet 503 + Retry-After 15 (an older month is built after its first request). Without `month` the answer
   changes at the month's turn, so it never gets the long header. A block's `availability_pct` is the running Monthly Availability at its end, never a
   short-window percentage. The newest block excludes the minute in progress, so the blocks add up to `month`.
+- **`/api/weekly`** (`cmd/website/weekly_api.go`): the cached rows of `/weekly`, never a query: blocks aligned to
+  the window's end and all incidents (`weeklyRow.Incidents`), no percentage. `public, max-age=60`, stale 200
+  `no-store`, before the first refresh 503 `no-store` + Retry-After 15.
 - **`/incidents`**: one toggle chip per package; dimmed = not in the filter, highlighted = in it, several
   may be on, none on = all rows. Filtering is client-side on each row's `data-pkg`. `?package=` is read
   by the JS and used only if it matches a chip; the server ignores it. Chips are sorted down first, then
