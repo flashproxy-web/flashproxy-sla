@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"reflect"
 	"strings"
@@ -68,6 +69,16 @@ func TestWeeklyAPI(t *testing.T) {
 	}
 	if !reflect.DeepEqual(p.Incidents, wantIncidents) {
 		t.Errorf("incidents = %+v", p.Incidents)
+	}
+	// The field names are the public contract, so they are checked as text.
+	for _, want := range []string{
+		fmt.Sprintf(`{"start":%d,"end":%d,"down_minutes":2,"degraded_minutes":0,"no_data_minutes":0}`, from, from+7200),
+		fmt.Sprintf(`{"type":"down","start":%d,"end":%d}`, from+118*60, from+123*60),
+		`{"package":"isp","display_name":`,
+	} {
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("body lacks %s", want)
+		}
 	}
 	if !strings.Contains(w.Body.String(), `"incidents":[]`) {
 		t.Error("a package without incidents must have an empty list, not null")
