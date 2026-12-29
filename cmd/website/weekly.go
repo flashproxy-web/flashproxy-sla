@@ -68,6 +68,7 @@ type weeklyRow struct {
 	OpMin, DegradedMin, DownMin, NoDataMin int
 	DownEvents, DegradedEvents             int
 	Blocks                                 []weeklyBlock
+	Incidents                              []slo.Incident // oldest first, all of the period
 	// Month is the SLA's Monthly Availability ((T − I) / T over every minute of
 	// the calendar month); /monthly only, nil on /weekly.
 	Month *slo.MonthAvailability
@@ -239,7 +240,8 @@ func buildRow(pr slo.PackageRollup, cfg Config, blocks []weeklyBlock, openEnd st
 		row.Uptime = fmt.Sprintf("%.2f%%", pr.UptimePct)
 	}
 	var events []weeklyEvent
-	for _, inc := range slo.IncidentsFromBars(pr.Package, pr.Bars) {
+	row.Incidents = slo.IncidentsFromBars(pr.Package, pr.Bars)
+	for _, inc := range row.Incidents {
 		if inc.Type == "down" {
 			row.DownEvents++
 		} else {
