@@ -20,6 +20,7 @@ const (
 	ok         fault = iota
 	failBefore       // error, nothing stored
 	failAfter        // stored, then error (client timeout after the server kept it)
+	failLost         // token kept, rows lost, then error (server stopped during the insert)
 )
 
 type probeCall struct {
@@ -35,6 +36,8 @@ type ledgerCall struct {
 // fakeStore mimics ClickHouse token dedup: the FIRST insert per token is kept, a later
 // one with the same token is dropped and acked, whatever its content.
 type fakeStore struct {
+	readFaults                             []fault
+	reads                                  int
 	probeFaults, ledgerFaults, eventFaults []fault
 	probeCalls                             []probeCall
 	ledgerCalls                            []ledgerCall
@@ -69,9 +72,25 @@ func (s *fakeStore) InsertProbes(_ context.Context, rs []model.ProbeResult, toke
 	s.probeCalls = append(s.probeCalls, probeCall{token, cp})
 	f := pop(&s.probeFaults)
 	if _, seen := s.probes[token]; f != failBefore && !seen {
+		if f == failLost {
+			cp = nil
+		}
 		s.probes[token] = cp
 	}
 	return result(f)
+}
+
+func (s *fakeStore) ProbesAt(_ context.Context, stream string, seq uint64) ([]model.ProbeResult, error) {
+	s.reads++
+	var out []model.ProbeResult
+	for _, rs := range s.probes {
+		for _, r := range rs {
+			if r.Stream == stream && r.Seq == seq {
+				out = append(out, r)
+			}
+		}
+	}
+	return out, result(pop(&s.readFaults))
 }
 
 func (s *fakeStore) InsertLedger(_ context.Context, e ledger.Entry, token string) error {

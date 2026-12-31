@@ -68,7 +68,13 @@ Three binaries, strictly separated by what they touch:
   `-race`. **Never rebuild or grow a batch at a
   seq that was already sent (KAN-260):** ClickHouse drops a re-insert with a seen token and
   acks it OK even if the content differs, so a client timeout after the server stored attempt
-  1 used to leave row_count/batch_hash mismatches and chain breaks. The unsealed buffer is
+  1 used to leave row_count/batch_hash mismatches and chain breaks. For the same reason an ack
+  is **not proof that the rows are stored** (IT-311: a server stop kept the token and lost the
+  rows): when the rows took more than one attempt, and for the first batch after a start, the
+  worker reads them back (`chstore.ProbesAt`) and compares `BatchHash` before it writes the
+  ledger entry. Rows that are not there as sent get the next seq (`moveSealed`, once per batch,
+  log line `BATCH NOT STORED`); the skipped seq is a gap for `verify`, not tampering. Events are
+  not confirmed. The unsealed buffer is
   capped (`max_pending_rows`, default 300000; oldest unsealed rows dropped with a
   `PENDING BUFFER FULL` log line). It **drains on SIGTERM** (sealed batch first, then the
   buffer, 8 attempts) so deploys/outages don't lose data. Status-change events use the same
