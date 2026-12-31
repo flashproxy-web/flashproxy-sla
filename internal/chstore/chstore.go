@@ -126,6 +126,47 @@ func (c *Client) InsertProbes(ctx context.Context, rs []model.ProbeResult, dedup
 	return err
 }
 
+// ProbeColumns selects a probe_raw row for ProbeRow.
+const ProbeColumns = `toInt64(toUnixTimestamp(ts)) AS ts, vantage, package, scenario, proto, target,
+		   toUInt32(ip_version) AS ip_version, toUInt32(success) AS success, error_type,
+		   toUInt32(dial_ms) AS dial_ms, toUInt32(connect_ms) AS connect_ms, toUInt32(ttfb_ms) AS ttfb_ms,
+		   toUInt32(total_ms) AS total_ms, toUInt64(bytes) AS bytes, throughput_mbps, toUInt64(seq) AS seq`
+
+// ProbeRow decodes one row of a ProbeColumns select. Its Canonical() is what the
+// ledger hashed. The first decoding error is kept in *errp.
+func ProbeRow(m map[string]any, errp *error) model.ProbeResult {
+	return model.ProbeResult{
+		TS:      time.Unix(Int64(m, "ts", errp), 0).UTC(),
+		Vantage: Str(m, "vantage"), Package: Str(m, "package"), Scenario: Str(m, "scenario"),
+		Proto: Str(m, "proto"), Target: Str(m, "target"),
+		IPVersion: Uint[uint8](m, "ip_version", errp), Success: Uint[uint8](m, "success", errp),
+		ErrorType: Str(m, "error_type"),
+		DialMS:    Uint[uint32](m, "dial_ms", errp), ConnectMS: Uint[uint32](m, "connect_ms", errp),
+		TTFBMS: Uint[uint32](m, "ttfb_ms", errp), TotalMS: Uint[uint32](m, "total_ms", errp),
+		Bytes: Uint[uint64](m, "bytes", errp), ThroughputMbps: Float32(m, "throughput_mbps", errp),
+		Seq: Uint[uint64](m, "seq", errp),
+	}
+}
+
+// ProbesAt reads back the rows stored at one seq of a stream. ts >= tsFirst only
+// narrows the read (partition and primary key); every row of the batch passes it.
+func (c *Client) ProbesAt(ctx context.Context, stream string, seq uint64, tsFirst int64) ([]model.ProbeResult, error) {
+	rows, err := c.QueryJSON(ctx, fmt.Sprintf(
+		"SELECT "+ProbeColumns+" FROM %s.probe_raw WHERE stream = '%s' AND probe_raw.seq = %d AND probe_raw.ts >= toDateTime(%d, 'UTC')",
+		c.db, escapeLit(stream), seq, tsFirst))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]model.ProbeResult, 0, len(rows))
+	for _, m := range rows {
+		out = append(out, ProbeRow(m, &err))
+	}
+	if err != nil {
+		return nil, fmt.Errorf("decode probe row: %w", err)
+	}
+	return out, nil
+}
+
 // InsertEvent records a deploy/maintenance/status-change marker. dedupToken
 // ("events:<seq>") only takes effect if sla.events has non_replicated_deduplication_window.
 func (c *Client) InsertEvent(ctx context.Context, e model.Event, dedupToken string) error {

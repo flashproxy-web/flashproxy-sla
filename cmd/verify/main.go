@@ -360,10 +360,7 @@ func (s *chSource) rowPage(ctx context.Context, stream string, from, to uint64, 
 		return out, nil
 	}
 	rows, err := s.ch.QueryJSON(ctx, fmt.Sprintf(
-		`SELECT toInt64(toUnixTimestamp(ts)) AS ts, vantage, package, scenario, proto, target,
-		   toUInt32(ip_version) AS ip_version, toUInt32(success) AS success, error_type,
-		   toUInt32(dial_ms) AS dial_ms, toUInt32(connect_ms) AS connect_ms, toUInt32(ttfb_ms) AS ttfb_ms,
-		   toUInt32(total_ms) AS total_ms, toUInt64(bytes) AS bytes, throughput_mbps, toUInt64(seq) AS seq
+		`SELECT `+chstore.ProbeColumns+`
 		 FROM %s.probe_raw WHERE stream = '%s' AND seq >= %d AND seq <= %d
 		 ORDER BY seq LIMIT %d WITH TIES`, s.db, esc(stream), from, to, limit))
 	if err != nil {
@@ -371,17 +368,8 @@ func (s *chSource) rowPage(ctx context.Context, stream string, from, to uint64, 
 	}
 	out := make([]seqRow, 0, len(rows))
 	for _, m := range rows {
-		r := model.ProbeResult{
-			TS:      time.Unix(chstore.Int64(m, "ts", &err), 0).UTC(),
-			Vantage: chstore.Str(m, "vantage"), Package: chstore.Str(m, "package"), Scenario: chstore.Str(m, "scenario"),
-			Proto: chstore.Str(m, "proto"), Target: chstore.Str(m, "target"),
-			IPVersion: chstore.Uint[uint8](m, "ip_version", &err), Success: chstore.Uint[uint8](m, "success", &err),
-			ErrorType: chstore.Str(m, "error_type"),
-			DialMS:    chstore.Uint[uint32](m, "dial_ms", &err), ConnectMS: chstore.Uint[uint32](m, "connect_ms", &err),
-			TTFBMS: chstore.Uint[uint32](m, "ttfb_ms", &err), TotalMS: chstore.Uint[uint32](m, "total_ms", &err),
-			Bytes: chstore.Uint[uint64](m, "bytes", &err), ThroughputMbps: chstore.Float32(m, "throughput_mbps", &err),
-		}
-		out = append(out, seqRow{Seq: chstore.Uint[uint64](m, "seq", &err), Canon: r.Canonical()})
+		r := chstore.ProbeRow(m, &err)
+		out = append(out, seqRow{Seq: r.Seq, Canon: r.Canonical()})
 	}
 	if err != nil {
 		return nil, fmt.Errorf("decode probe row: %w", err)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"sync"
@@ -16,7 +17,12 @@ import (
 type probeStore interface {
 	InsertProbes(ctx context.Context, rs []model.ProbeResult, dedupToken string) error
 	InsertLedger(ctx context.Context, e ledger.Entry, dedupToken string) error
+	ProbesAt(ctx context.Context, stream string, seq uint64, tsFirst int64) ([]model.ProbeResult, error)
 }
+
+// errNotStored: ClickHouse acked the rows of a batch, but holds other rows (or none) at
+// its seq.
+var errNotStored = errors.New("rows acked but not stored")
 
 const (
 	flushRows         = 200    // size trigger (the other trigger is the 3s tick)
@@ -45,9 +51,17 @@ type sealedBatch struct {
 	what        string                          // "probes" / "event", for error text
 	insertRows  func(ctx context.Context) error // re-sends the frozen rows with the frozen token
 	ledgerToken string
-	rowsDone    bool // rows insert acked: not re-sent on retry
-	ledgerDone  bool // ledger insert acked
-	attempts    int
+	// confirm reads the rows back after a doubtful ack (nil for events). An ack of a
+	// token seen before says nothing about what is stored: the rows can be lost in a
+	// server stop (IT-311), or be those of a killed worker's late insert at this seq.
+	confirm    func(ctx context.Context) error
+	doubtful   bool // confirm even on the first attempt
+	confirmed  bool
+	rowsDone   bool // rows insert acked: not re-sent on retry
+	ledgerDone bool // ledger insert acked
+	attempts   int
+	probes     []model.ProbeResult // the frozen rows, for moveSealed
+	moved      bool                // moved to this seq by moveSealed
 }
 
 // send tries the steps not yet acked (rows, then the ledger entry) and advances the
@@ -59,6 +73,13 @@ func (s *sealedBatch) send(ctx context.Context, insertLedger func(context.Contex
 			return fmt.Errorf("insert %s: %w", s.what, err)
 		}
 		s.rowsDone = true
+		s.confirmed = s.confirm == nil || (s.attempts == 1 && !s.doubtful)
+	}
+	if !s.confirmed {
+		if err := s.confirm(ctx); err != nil {
+			return fmt.Errorf("confirm %s: %w", s.what, err)
+		}
+		s.confirmed = true
 	}
 	if !s.ledgerDone {
 		if err := insertLedger(ctx, s.entry, s.ledgerToken); err != nil {
@@ -86,6 +107,9 @@ type batcher struct {
 
 	flushMu sync.Mutex
 	sealed  *sealedBatch
+	// doubtNext: confirm the next batch even if its first attempt succeeds. Set at the
+	// start, when an insert of the previous process may still land at our first seq.
+	doubtNext bool
 	// sealedSeqN mirrors sealed.seq (0 = none) so add, which runs on the flusher
 	// goroutine while a flush goroutine owns sealed, can log it without a data race.
 	sealedSeqN atomic.Uint64
@@ -100,6 +124,7 @@ func newBatcher(store probeStore, chain *ledger.Chain, vantage string, maxPendin
 		maxPending: defInt(maxPending, defaultMaxPending),
 		timeout:    flushTimeout,
 		sleep:      time.Sleep,
+		doubtNext:  true,
 	}
 }
 
@@ -155,7 +180,12 @@ func (b *batcher) seal() {
 		b.buf = b.buf[n:] // backlog split: no O(n) shift per seal
 	}
 	b.mu.Unlock()
+	b.sealRows(rows)
+}
 
+// sealRows freezes rows, which it owns, into the batch at chain head+1.
+func (b *batcher) sealRows(rows []model.ProbeResult) {
+	n := len(rows)
 	hseq, _ := b.chain.Head()
 	seq := hseq + 1
 	canon := make([]string, n)
@@ -173,14 +203,31 @@ func (b *batcher) seal() {
 		}
 	}
 	rowsToken := fmt.Sprintf("%s:%d", b.vantage, seq)
+	entry := b.chain.Build(ledger.KindProbe, canon, tsFirst, tsLast)
 	b.sealed = &sealedBatch{
 		seq:   seq,
-		entry: b.chain.Build(ledger.KindProbe, canon, tsFirst, tsLast),
+		entry: entry,
 		rows:  n,
 		what:  "probes",
 		insertRows: func(ctx context.Context) error {
 			return b.store.InsertProbes(ctx, rows, rowsToken)
 		},
+		confirm: func(ctx context.Context) error {
+			got, err := b.store.ProbesAt(ctx, b.vantage, seq, tsFirst)
+			if err != nil {
+				return err
+			}
+			c := make([]string, len(got))
+			for i := range got {
+				c[i] = got[i].Canonical()
+			}
+			if len(got) != n || ledger.BatchHash(c) != entry.BatchHash {
+				return fmt.Errorf("%w: %d sent, %d found at seq %d", errNotStored, n, len(got), seq)
+			}
+			return nil
+		},
+		doubtful:    b.doubtNext,
+		probes:      rows,
 		ledgerToken: fmt.Sprintf("%s:%d:ledger", b.vantage, seq),
 	}
 	b.sealedSeqN.Store(seq)
@@ -193,9 +240,14 @@ func (b *batcher) commitSealed() error {
 	ctx, cancel := context.WithTimeout(context.Background(), b.timeout)
 	defer cancel()
 	s := b.sealed
-	if err := s.send(ctx, b.store.InsertLedger, b.chain); err != nil {
+	err := s.send(ctx, b.store.InsertLedger, b.chain)
+	if errors.Is(err, errNotStored) {
+		b.moveSealed()
+	}
+	if err != nil {
 		return err
 	}
+	b.doubtNext = false
 	if s.attempts > 1 {
 		log.Printf("flushed %d probes (seq %d committed after %d attempts)", s.rows, s.seq, s.attempts)
 	} else {
@@ -204,6 +256,25 @@ func (b *batcher) commitSealed() error {
 	b.sealed = nil
 	b.sealedSeqN.Store(0)
 	return nil
+}
+
+// moveSealed gives the rows of a batch that is not stored as sent the next seq. The old
+// seq gets no ledger entry: a verifier reports it as a gap, not as tampering. Moved once
+// only: if the rows cannot be confirmed at the new seq either, something else is wrong,
+// and moving again would store another copy on every retry.
+func (b *batcher) moveSealed() {
+	s := b.sealed
+	if s.moved {
+		log.Printf("CANNOT CONFIRM BATCH: seq %d (%d rows) is not stored as sent, moved once already; its ledger entry will not verify", s.seq, s.rows)
+		s.confirmed = true
+		return
+	}
+	log.Printf("BATCH NOT STORED: seq %d (%d rows) was acked but is not there, sending it again as seq %d", s.seq, s.rows, s.seq+1)
+	_, prev := b.chain.Head()
+	b.chain = ledger.Resume(b.vantage, s.seq, prev)
+	b.doubtNext = true
+	b.sealRows(s.probes)
+	b.sealed.moved = true
 }
 
 // flush retries the sealed batch (if any), then seals and commits the buffer, until
