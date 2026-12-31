@@ -148,12 +148,13 @@ func ProbeRow(m map[string]any, errp *error) model.ProbeResult {
 	}
 }
 
-// ProbesAt reads back the rows stored at one seq of a stream. ts >= tsFirst only
-// narrows the read (partition and primary key); every row of the batch passes it.
-func (c *Client) ProbesAt(ctx context.Context, stream string, seq uint64, tsFirst int64) ([]model.ProbeResult, error) {
+// ProbesAt reads back every row stored at one seq of a stream, the same rows cmd/verify
+// reads. No bound on ts: rows of another batch at this seq can have any ts. The skip
+// index on seq (migration 006) keeps the read small.
+func (c *Client) ProbesAt(ctx context.Context, stream string, seq uint64) ([]model.ProbeResult, error) {
 	rows, err := c.QueryJSON(ctx, fmt.Sprintf(
-		"SELECT "+ProbeColumns+" FROM %s.probe_raw WHERE stream = '%s' AND probe_raw.seq = %d AND probe_raw.ts >= toDateTime(%d, 'UTC')",
-		c.db, escapeLit(stream), seq, tsFirst))
+		"SELECT "+ProbeColumns+" FROM %s.probe_raw WHERE stream = '%s' AND probe_raw.seq = %d",
+		c.db, escapeLit(stream), seq))
 	if err != nil {
 		return nil, err
 	}

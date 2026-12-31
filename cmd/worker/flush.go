@@ -17,7 +17,7 @@ import (
 type probeStore interface {
 	InsertProbes(ctx context.Context, rs []model.ProbeResult, dedupToken string) error
 	InsertLedger(ctx context.Context, e ledger.Entry, dedupToken string) error
-	ProbesAt(ctx context.Context, stream string, seq uint64, tsFirst int64) ([]model.ProbeResult, error)
+	ProbesAt(ctx context.Context, stream string, seq uint64) ([]model.ProbeResult, error)
 }
 
 // errNotStored: ClickHouse acked the rows of a batch, but holds other rows (or none) at
@@ -213,7 +213,7 @@ func (b *batcher) sealRows(rows []model.ProbeResult) {
 			return b.store.InsertProbes(ctx, rows, rowsToken)
 		},
 		confirm: func(ctx context.Context) error {
-			got, err := b.store.ProbesAt(ctx, b.vantage, seq, tsFirst)
+			got, err := b.store.ProbesAt(ctx, b.vantage, seq)
 			if err != nil {
 				return err
 			}

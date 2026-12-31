@@ -80,12 +80,12 @@ func (s *fakeStore) InsertProbes(_ context.Context, rs []model.ProbeResult, toke
 	return result(f)
 }
 
-func (s *fakeStore) ProbesAt(_ context.Context, stream string, seq uint64, tsFirst int64) ([]model.ProbeResult, error) {
+func (s *fakeStore) ProbesAt(_ context.Context, stream string, seq uint64) ([]model.ProbeResult, error) {
 	s.reads++
 	var out []model.ProbeResult
 	for _, rs := range s.probes {
 		for _, r := range rs {
-			if r.Stream == stream && r.Seq == seq && r.TS.Unix() >= tsFirst {
+			if r.Stream == stream && r.Seq == seq {
 				out = append(out, r)
 			}
 		}

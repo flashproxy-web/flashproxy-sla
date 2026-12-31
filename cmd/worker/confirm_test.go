@@ -78,6 +78,25 @@ func TestFirstBatchAfterStartIsConfirmed(t *testing.T) {
 	verifyStored(t, s, 1, 2)
 }
 
+// Tokens are per partition: a killed worker's late rows of the last month and the new
+// batch are both stored at one seq. Older rows there must not go unnoticed.
+func TestOlderForeignRowsAreNoticed(t *testing.T) {
+	s := newFakeStore()
+	old := probes(-86400*40, 2)
+	for i := range old {
+		old[i].Stream, old[i].Seq = "v1", 1
+	}
+	s.probes["v1:1 of the last month"] = old
+	b := testBatcher(s, 0)
+	addAll(b, probes(0, 3))
+	b.flushOnce()
+	b.flushOnce()
+	if _, ok := s.ledger["v1:1:ledger"]; ok || seqOf(b.chain) != 2 {
+		t.Fatalf("head %d, entry at the shared seq: %v", seqOf(b.chain), ok)
+	}
+	verifyStored(t, s, 1, 2)
+}
+
 func TestConfirmOnlyWhenDoubtful(t *testing.T) {
 	s := newFakeStore()
 	b := testBatcher(s, 0)
@@ -103,11 +122,14 @@ func TestConfirmOnlyWhenDoubtful(t *testing.T) {
 // Rows that can never be confirmed must not be copied to a new seq for ever.
 func TestUnconfirmableBatchMovesOnce(t *testing.T) {
 	s := newFakeStore()
-	s.probeFaults = []fault{failLost, failLost}
+	s.probeFaults = []fault{failLost, ok, failLost, ok} // lost at seq 1, then at seq 2
 	b := testBatcher(s, 0)
 	addAll(b, probes(0, 2))
 	for i := 0; i < 10; i++ {
 		b.flushOnce()
+	}
+	if e := s.ledger["v1:2:ledger"]; len(s.probeCalls) != 4 || e.RowCount != 2 {
+		t.Fatalf("inserts %d, entry at seq 2: %+v", len(s.probeCalls), e)
 	}
 	if len(s.probes) != 2 || seqOf(b.chain) != 2 || b.pending() != 0 {
 		t.Fatalf("seqs used %d, head %d, pending %d", len(s.probes), seqOf(b.chain), b.pending())
